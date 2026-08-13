@@ -3,16 +3,17 @@ using System;
 using System.IO;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using WinUiShared;
 
 namespace LeftHandDevice
 {
-    public class Settings
+    public class Settings : IUpdateSettings
     {
         /// <summary>デフォルトはシステム連動。</summary>
         public AppThemePreference ThemePreference { get; set; } = AppThemePreference.System;
 
         public int WindowWidth { get; set; } = 960;
-        public int WindowHeight { get; set; } = 700;
+        public int WindowHeight { get; set; } = 680;
 
         /// <summary>未保存時は -1。次回起動で位置を復元する。</summary>
         public int WindowX { get; set; } = -1;
@@ -22,6 +23,12 @@ namespace LeftHandDevice
 
         /// <summary>前回終了時に最大化されていたか。</summary>
         public bool WindowMaximized { get; set; }
+
+        /// <summary>起動時（初回 MainWindow 表示時）に更新を自動確認する。</summary>
+        public bool AutoCheckUpdateOnStartup { get; set; } = true;
+
+        /// <summary>最後に更新確認した UTC 時刻。未確認は null。</summary>
+        public DateTime? LastUpdateCheckUtc { get; set; }
 
         private static string SettingsFilePath =>
             Path.Combine(
@@ -49,7 +56,10 @@ namespace LeftHandDevice
                     string json = File.ReadAllText(SettingsFilePath);
                     var settings = JsonConvert.DeserializeObject<Settings>(json);
                     if (settings != null)
+                    {
+                        settings.TryMigrateLastUpdateCheckFromLegacy();
                         return settings;
+                    }
                 }
             }
             catch
@@ -59,7 +69,33 @@ namespace LeftHandDevice
 
             var defaults = new Settings();
             defaults.TryMigrateThemeFromLegacy();
+            defaults.TryMigrateLastUpdateCheckFromLegacy();
             return defaults;
+        }
+
+        /// <summary>旧 app_settings.json の LastUpdateCheck を初回のみ取り込む。</summary>
+        private void TryMigrateLastUpdateCheckFromLegacy()
+        {
+            if (LastUpdateCheckUtc != null)
+                return;
+
+            try
+            {
+                if (!File.Exists(LegacyAppSettingsPath))
+                    return;
+
+                var json = JObject.Parse(File.ReadAllText(LegacyAppSettingsPath));
+                string? legacy = json["LastUpdateCheck"]?.ToString();
+                if (string.IsNullOrWhiteSpace(legacy))
+                    return;
+
+                if (DateTime.TryParse(legacy, out DateTime local))
+                    LastUpdateCheckUtc = local.ToUniversalTime();
+            }
+            catch
+            {
+                // 移行失敗は無視
+            }
         }
 
         /// <summary>旧 app_settings.json の theme を初回のみ取り込む。</summary>

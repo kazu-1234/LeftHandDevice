@@ -2,4 +2,5 @@
   <Folder Name="/WindowsApp/">
     <Project Path="WindowsApp/WinApp/LeftHandDevice.csproj" />
   </Folder>
+  <Project Path="../WinUiAppTemplate/Shared/WinUiShared.csproj" />
 </Solution>

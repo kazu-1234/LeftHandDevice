@@ -13,7 +13,7 @@ namespace LeftHandDevice
     public sealed partial class MainWindow : Window
     {
         private const int DefaultClientWidth = 960;
-        private const int DefaultClientHeight = 700;
+        private const int DefaultClientHeight = 680;
         private const double MinimumWindowWidth = 870;
         private const double MinimumWindowHeight = 600;
 
@@ -51,45 +51,18 @@ namespace LeftHandDevice
 
         public void PrepareAndActivate(string? initialPageTag = null)
         {
-            // 先にウィンドウを表示してからページ遷移する
-            //（HomePage の自動 COM 接続などが UI をブロックしても、窓が出ない状態を防ぐ）
-            AppWindow.IsShownInSwitchers = true;
-            RestoreWindowBounds();
-            Activate();
-            try { AppWindow.Show(true); } catch { try { AppWindow.Show(); } catch { } }
-
-            IntPtr hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-            if (hwnd != IntPtr.Zero)
-            {
-                ShowWindow(hwnd, SwRestore);
-                ShowWindow(hwnd, SwShow);
-                SetForegroundWindow(hwnd);
-            }
-
             string tag = string.IsNullOrEmpty(initialPageTag) ? GetDefaultPageTag() : initialPageTag;
             NavigateToPage(tag, force: true, suppressTransition: true);
-
-            WindowPlacementHelper.ApplyMaximizedIfNeeded(this, _runtime.Settings);
+            RestoreWindowBounds();
             _windowBoundsReady = true;
+
+            AppWindow.IsShownInSwitchers = true;
             Activate();
         }
-
-        private const int SwShow = 5;
-        private const int SwRestore = 9;
-
-        [System.Runtime.InteropServices.DllImport("user32.dll")]
-        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-
-        [System.Runtime.InteropServices.DllImport("user32.dll")]
-        private static extern bool SetForegroundWindow(IntPtr hWnd);
 
         public void NavigateToPageTag(string tag) => NavigateToPage(tag, force: false, suppressTransition: true);
 
-        internal void SaveWindowBoundsFromRuntime()
-        {
-            try { WindowPlacementHelper.Save(this, _runtime.Settings); }
-            catch { }
-        }
+        internal void SaveWindowBoundsFromRuntime() => SaveWindowBounds();
 
         private static string GetDefaultPageTag() => "Home";
 
@@ -132,11 +105,10 @@ namespace LeftHandDevice
 
         private void SaveWindowBounds()
         {
-            if (!_windowBoundsReady || _runtime.IsExitingProcess)
+            if (!_windowBoundsReady)
                 return;
 
-            try { WindowPlacementHelper.Save(this, _runtime.Settings); }
-            catch { }
+            WindowPlacementHelper.Save(this, _runtime.Settings);
         }
 
         private void RestoreWindowBounds()
@@ -154,7 +126,7 @@ namespace LeftHandDevice
             }
 
             // 閉じる直前の位置を保存してからレース防止フラグを落とす
-            try { WindowPlacementHelper.Save(this, _runtime.Settings); } catch { }
+            SaveWindowBounds();
             _windowBoundsReady = false;
 
             try { _runtime.OnMainWindowClosing(this); } catch { }

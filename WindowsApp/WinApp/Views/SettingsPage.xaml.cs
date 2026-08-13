@@ -1,4 +1,4 @@
-// v2.0.3
+// v2.2.2
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
@@ -13,6 +13,8 @@ namespace LeftHandDevice.Views
         public SettingsPage()
         {
             InitializeComponent();
+            CompactComboBoxHelper.AttachFitToSelectedText(ThemeComboBox);
+            CompactComboBoxHelper.AttachFitToSelectedText(ActiveButtonCombo);
         }
 
         protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -42,6 +44,14 @@ namespace LeftHandDevice.Views
 
             WarningSoundToggle.IsOn = _state.Device.WarningSound;
             _isInitializing = false;
+
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                ThemeComboBox.HorizontalAlignment = HorizontalAlignment.Right;
+                ActiveButtonCombo.HorizontalAlignment = HorizontalAlignment.Right;
+                CompactComboBoxHelper.RefreshFitToSelectedText(ThemeComboBox);
+                CompactComboBoxHelper.RefreshFitToSelectedText(ActiveButtonCombo);
+            });
         }
 
         private void ThemeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -56,8 +66,10 @@ namespace LeftHandDevice.Views
             if (preference == _state.Settings.ThemePreference)
                 return;
 
+            ThemeService.SetPreference(preference, save: false);
             _state.Settings.ThemePreference = preference;
-            ThemeService.SetPreference(preference, save: true);
+            _state.Settings.Save();
+            CompactComboBoxHelper.RefreshFitToSelectedText(ThemeComboBox);
         }
 
         private void ActiveButtonCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -70,6 +82,8 @@ namespace LeftHandDevice.Views
             {
                 _state.Device.SetActiveButtonCount(val);
             }
+
+            CompactComboBoxHelper.RefreshFitToSelectedText(ActiveButtonCombo);
         }
 
         private void WarningSoundToggle_Toggled(object sender, RoutedEventArgs e)

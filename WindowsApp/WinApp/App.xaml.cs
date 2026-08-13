@@ -1,4 +1,4 @@
-// v2.0.0
+// v2.2.2
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using System;

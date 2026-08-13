@@ -1,3 +1,4 @@
+// v2.2.4
 // HomePage.xaml.cs
 // パターン編集・COM 接続・マウス座標キャプチャ UI
 using System;
@@ -33,6 +34,8 @@ namespace LeftHandDevice.Views
         {
             InitializeComponent();
 
+            CompactComboBoxHelper.AttachFitToSelectedText(ComPortComboBox);
+
             _warningHideTimer = DispatcherQueue.CreateTimer();
             _warningHideTimer.IsRepeating = false;
             _warningHideTimer.Interval = TimeSpan.FromSeconds(3);
@@ -56,18 +59,9 @@ namespace LeftHandDevice.Views
             _ = LoadComPortsAsync(scheduleAutoConnect: true);
             RenderAllPatterns();
 
-            // 起動後の初回表示時のみアップデートを確認
-            if (!_hasCheckedUpdateAtStartup)
-            {
-                _hasCheckedUpdateAtStartup = true;
-                _ = CheckUpdateAtStartupAsync();
-            }
-
             ComPortComboBox.DropDownOpened -= ComPortComboBox_DropDownOpened;
             ComPortComboBox.DropDownOpened += ComPortComboBox_DropDownOpened;
         }
-
-        private static bool _hasCheckedUpdateAtStartup;
 
         private void ComPortComboBox_DropDownOpened(object? sender, object e)
         {
@@ -75,33 +69,6 @@ namespace LeftHandDevice.Views
             if (Device == null || Device.IsConnected)
                 return;
             _ = LoadComPortsAsync(scheduleAutoConnect: false);
-        }
-
-        private async System.Threading.Tasks.Task CheckUpdateAtStartupAsync()
-        {
-            try
-            {
-                await System.Threading.Tasks.Task.Delay(2000);
-                if (XamlRoot == null) return;
-
-                UpdateCheckResult result = await UpdateChecker.CheckForUpdateAsync();
-                if (result.Status != UpdateCheckStatus.UpdateAvailable
-                    || string.IsNullOrWhiteSpace(result.ReleasePageUrl))
-                    return;
-
-                var dialog = new ContentDialog
-                {
-                    Title = Strings.Get("Update_DialogTitle"),
-                    Content = Strings.Format("Update_DialogContent", result.Message),
-                    PrimaryButtonText = Strings.Get("Update_DialogOpen"),
-                    CloseButtonText = "後で",
-                    XamlRoot = XamlRoot
-                };
-
-                if (await dialog.ShowAsync() == ContentDialogResult.Primary)
-                    await Windows.System.Launcher.LaunchUriAsync(new Uri(result.ReleasePageUrl));
-            }
-            catch { }
         }
 
         protected override void OnNavigatedFrom(NavigationEventArgs e)
@@ -436,14 +403,12 @@ namespace LeftHandDevice.Views
             if (Device == null) return false;
             int activeCount = Device.ActiveButtonCount;
 
-            if (pat.TriggerType == 3)
+            if (pat.TriggerType == PatternListHelper.TriggerVolume)
                 return pat.TriggerParam1 == 1;
 
-            if (pat.TriggerType == 0 && pat.TriggerParam1 > activeCount)
-                return false;
             if (pat.TriggerParam1 > activeCount)
                 return false;
-            if (pat.TriggerType == 1 && pat.TriggerParam2 > activeCount)
+            if (pat.TriggerType == PatternListHelper.TriggerSimul && pat.TriggerParam2 > activeCount)
                 return false;
             return true;
         }
@@ -510,7 +475,7 @@ namespace LeftHandDevice.Views
 
             int activeCount = Device.ActiveButtonCount;
             bool isBasePattern = pattern.TriggerType == 0 && pattern.TriggerParam1 <= activeCount;
-            bool isBaseVolume = pattern.TriggerType == 3 && pattern.TriggerParam1 == 1;
+            bool isBaseVolume = pattern.TriggerType == PatternListHelper.TriggerVolume && pattern.TriggerParam1 == 1;
             bool isUndeletable = isBasePattern || isBaseVolume;
 
             var card = new Border
@@ -598,6 +563,69 @@ namespace LeftHandDevice.Views
             headerPanel.Children.Add(deleteBtn);
             container.Children.Add(headerPanel);
 
+            if (isBaseVolume)
+            {
+                // ボリュームは種別・ボタン Combo を出さず、音量の刻みだけ置く。
+                var volStepPanel = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 12,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                volStepPanel.Children.Add(new TextBlock
+                {
+                    Text = "音量の刻み",
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+
+                var volStepCombo = new ComboBox { MinWidth = 0 };
+                ApplyCompactComboStyle(volStepCombo);
+                volStepCombo.Items.Add(MakeTagItem("2%", 2));
+                volStepCombo.Items.Add(MakeTagItem("4%", 4));
+                volStepCombo.Items.Add(MakeTagItem("6%", 6));
+                volStepCombo.Items.Add(MakeTagItem("8%", 8));
+                volStepCombo.Items.Add(MakeTagItem("10%", 10));
+                SetComboByTag(volStepCombo, Device.VolumeStepPercent);
+                if (volStepCombo.SelectedIndex < 0)
+                    volStepCombo.SelectedIndex = 0;
+                CompactComboBoxHelper.AttachFitToSelectedText(volStepCombo);
+                volStepCombo.SelectionChanged += (s, e) =>
+                {
+                    if (GetComboTagInt(volStepCombo) is int pct)
+                        Device.SetVolumeStepPercent(pct);
+                };
+                volStepPanel.Children.Add(volStepCombo);
+                container.Children.Add(volStepPanel);
+
+                Grid.SetColumn(container, 0);
+                cardRoot.Children.Add(container);
+
+                var volumeDragHandle = new TextBlock
+                {
+                    Text = "☰",
+                    FontSize = 22,
+                    FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Opacity = 0.55
+                };
+                ToolTipService.SetToolTip(volumeDragHandle, "ドラッグでブロックを並び替え");
+                volumeDragHandle.PointerEntered += (s, e) => { if (s is TextBlock tb) tb.Opacity = 1.0; };
+                volumeDragHandle.PointerExited += (s, e) => { if (s is TextBlock tb) tb.Opacity = 0.55; };
+                Grid.SetColumn(volumeDragHandle, 1);
+                cardRoot.Children.Add(volumeDragHandle);
+
+                card.Child = cardRoot;
+                PatternsConfigPanel.Children.Add(card);
+
+                DragReorderHelper.AttachToStackPanel(
+                    volumeDragHandle,
+                    card,
+                    PatternsConfigPanel,
+                    OnPatternBlocksReordered);
+                return;
+            }
+
             // --- トリガー行 ---
             var triggerPanel = new StackPanel
             {
@@ -605,40 +633,35 @@ namespace LeftHandDevice.Views
                 Spacing = 12
             };
 
-            var tTypeCombo = new ComboBox { Width = 150, MinWidth = 120 };
+            var tTypeCombo = new ComboBox { MinWidth = 0 };
+            ApplyCompactComboStyle(tTypeCombo);
             if (isBasePattern)
             {
                 tTypeCombo.Items.Add(MakeTagItem("単押し", 0));
                 tTypeCombo.SelectedIndex = 0;
                 tTypeCombo.IsEnabled = false;
-            }
-            else if (isBaseVolume)
-            {
-                tTypeCombo.Items.Add(MakeTagItem("ボリューム", 3));
-                tTypeCombo.SelectedIndex = 0;
-                tTypeCombo.IsEnabled = false;
+                CompactComboBoxHelper.AttachFixedToLongestItem(tTypeCombo);
             }
             else
             {
-                tTypeCombo.Items.Add(MakeTagItem("同時押し", 1));
-                tTypeCombo.Items.Add(MakeTagItem("複数回押し", 2));
-                if (pattern.TriggerType == 0 || pattern.TriggerType == 3)
-                    pattern.TriggerType = 1;
-                if (pattern.TriggerType == 1) tTypeCombo.SelectedIndex = 0;
-                else if (pattern.TriggerType == 2) tTypeCombo.SelectedIndex = 1;
+                tTypeCombo.Items.Add(MakeTagItem("長押し", PatternListHelper.TriggerLong));
+                tTypeCombo.Items.Add(MakeTagItem("同時押し", PatternListHelper.TriggerSimul));
+                tTypeCombo.Items.Add(MakeTagItem("ダブルクリック", PatternListHelper.TriggerDouble));
+                if (pattern.TriggerType == PatternListHelper.TriggerShort
+                    || pattern.TriggerType == PatternListHelper.TriggerVolume)
+                    pattern.TriggerType = PatternListHelper.TriggerLong;
+                if (pattern.TriggerType == PatternListHelper.TriggerLong) tTypeCombo.SelectedIndex = 0;
+                else if (pattern.TriggerType == PatternListHelper.TriggerSimul) tTypeCombo.SelectedIndex = 1;
+                else if (pattern.TriggerType == PatternListHelper.TriggerDouble) tTypeCombo.SelectedIndex = 2;
                 else tTypeCombo.SelectedIndex = 0;
+                CompactComboBoxHelper.AttachFixedToLongestItem(tTypeCombo);
             }
 
-            var tParam1Combo = new ComboBox { Width = 110, MinWidth = 100 };
+            var tParam1Combo = new ComboBox { MinWidth = 0 };
+            ApplyCompactComboStyle(tParam1Combo);
             if (isBasePattern)
             {
                 tParam1Combo.Items.Add(MakeTagItem($"ボタン{pattern.TriggerParam1}", pattern.TriggerParam1));
-                tParam1Combo.SelectedIndex = 0;
-                tParam1Combo.IsEnabled = false;
-            }
-            else if (isBaseVolume)
-            {
-                tParam1Combo.Items.Add(MakeTagItem("ボリューム", 1));
                 tParam1Combo.SelectedIndex = 0;
                 tParam1Combo.IsEnabled = false;
             }
@@ -649,9 +672,12 @@ namespace LeftHandDevice.Views
                 SetComboByTag(tParam1Combo, pattern.TriggerParam1);
                 if (tParam1Combo.SelectedIndex < 0) tParam1Combo.SelectedIndex = 0;
             }
+            CompactComboBoxHelper.AttachFixedToLongestItem(tParam1Combo);
 
             var param2Panel = new StackPanel();
-            var tParam2Combo = new ComboBox { Width = 110, MinWidth = 100 };
+            var tParam2Combo = new ComboBox { MinWidth = 0 };
+            ApplyCompactComboStyle(tParam2Combo);
+            CompactComboBoxHelper.AttachFixedToLongestItem(tParam2Combo);
             param2Panel.Children.Add(tParam2Combo);
 
             var repeatTxt = new TextBox
@@ -672,11 +698,7 @@ namespace LeftHandDevice.Views
             Action updateParam2Ui = () =>
             {
                 int pType = pattern.TriggerType;
-                if (pType == 0)
-                {
-                    param2Panel.Visibility = Visibility.Collapsed;
-                }
-                else if (pType == 1)
+                if (pType == PatternListHelper.TriggerSimul)
                 {
                     param2Panel.Visibility = Visibility.Visible;
                     int oldVal = pattern.TriggerParam2;
@@ -689,19 +711,14 @@ namespace LeftHandDevice.Views
                     SetComboByTag(tParam2Combo, oldVal);
                     if (tParam2Combo.SelectedIndex < 0 && tParam2Combo.Items.Count > 0)
                         tParam2Combo.SelectedIndex = 0;
+                    CompactComboBoxHelper.RefreshFixedWidth(tParam2Combo);
                 }
-                else if (pType == 2)
+                else
                 {
-                    param2Panel.Visibility = Visibility.Visible;
-                    int oldVal = pattern.TriggerParam2;
-                    tParam2Combo.Items.Clear();
-                    tParam2Combo.Items.Add(MakeTagItem("2回", 2));
-                    tParam2Combo.Items.Add(MakeTagItem("3回", 3));
-                    SetComboByTag(tParam2Combo, oldVal);
-                    if (tParam2Combo.SelectedIndex < 0) tParam2Combo.SelectedIndex = 0;
+                    param2Panel.Visibility = Visibility.Collapsed;
                 }
 
-                if (GetComboTagInt(tParam2Combo) is int p2)
+                if (pType == PatternListHelper.TriggerSimul && GetComboTagInt(tParam2Combo) is int p2)
                     pattern.TriggerParam2 = p2;
             };
 
@@ -718,10 +735,8 @@ namespace LeftHandDevice.Views
                 if (newType == null || oldType == newType.Value) return;
 
                 pattern.TriggerType = newType.Value;
-                if (newType == 1 && pattern.TriggerParam1 == pattern.TriggerParam2)
+                if (newType == PatternListHelper.TriggerSimul && pattern.TriggerParam1 == pattern.TriggerParam2)
                     pattern.TriggerParam2 = pattern.TriggerParam1 == 1 ? 2 : 1;
-                else if (newType == 2 && pattern.TriggerParam2 < 2)
-                    pattern.TriggerParam2 = 2;
 
                 if (!isBasePattern && Device.CheckDuplicate(pattern))
                 {
@@ -751,7 +766,7 @@ namespace LeftHandDevice.Views
 
                 pattern.TriggerParam1 = newP1.Value;
                 int oldP2 = pattern.TriggerParam2;
-                if (pattern.TriggerType == 1 && newP1 == pattern.TriggerParam2)
+                if (pattern.TriggerType == PatternListHelper.TriggerSimul && newP1 == pattern.TriggerParam2)
                     pattern.TriggerParam2 = newP1 == 1 ? 2 : 1;
 
                 if (!isBasePattern && Device.CheckDuplicate(pattern))
@@ -801,44 +816,9 @@ namespace LeftHandDevice.Views
 
             triggerPanel.Children.Add(tTypeCombo);
             triggerPanel.Children.Add(tParam1Combo);
-            if (!isBaseVolume)
-            {
-                triggerPanel.Children.Add(param2Panel);
-                triggerPanel.Children.Add(repeatTxt);
-            }
+            triggerPanel.Children.Add(param2Panel);
+            triggerPanel.Children.Add(repeatTxt);
             container.Children.Add(triggerPanel);
-
-            // ボリューム枠は表示のみ（編集・ステップ追加なし）
-            if (isBaseVolume)
-            {
-                Grid.SetColumn(container, 0);
-                cardRoot.Children.Add(container);
-
-                var volumeDragHandle = new TextBlock
-                {
-                    Text = "☰",
-                    FontSize = 22,
-                    FontWeight = Microsoft.UI.Text.FontWeights.Bold,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    Opacity = 0.55
-                };
-                ToolTipService.SetToolTip(volumeDragHandle, "ドラッグでブロックを並び替え");
-                volumeDragHandle.PointerEntered += (s, e) => { if (s is TextBlock tb) tb.Opacity = 1.0; };
-                volumeDragHandle.PointerExited += (s, e) => { if (s is TextBlock tb) tb.Opacity = 0.55; };
-                Grid.SetColumn(volumeDragHandle, 1);
-                cardRoot.Children.Add(volumeDragHandle);
-
-                card.Child = cardRoot;
-                PatternsConfigPanel.Children.Add(card);
-
-                DragReorderHelper.AttachToStackPanel(
-                    volumeDragHandle,
-                    card,
-                    PatternsConfigPanel,
-                    OnPatternBlocksReordered);
-                return;
-            }
 
             // --- マウス一括登録ボタン（フッター側で配置） ---
             var mouseCapMainBtn = new Button
@@ -981,7 +961,7 @@ namespace LeftHandDevice.Views
             };
             stepGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) }); // ☰
             stepGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) }); // 番号
-            stepGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(130) });
+            stepGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // 種別（Attach 後に固定幅）
             stepGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             stepGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             stepGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -1009,20 +989,30 @@ namespace LeftHandDevice.Views
             {
                 Margin = new Thickness(0, 0, 8, 0),
                 VerticalAlignment = VerticalAlignment.Center,
-                MinWidth = 120
+                HorizontalAlignment = HorizontalAlignment.Left
             };
+            ApplyCompactComboStyle(typeCombo);
             typeCombo.Items.Add(MakeTagItem("キーボード", "KEY"));
             typeCombo.Items.Add(MakeTagItem("マウス座標", "MOUSE"));
             typeCombo.Items.Add(MakeTagItem("アプリ起動", "CMD"));
             typeCombo.Items.Add(MakeTagItem("待機", "WAIT"));
+            typeCombo.Items.Add(MakeTagItem("無効", "NONE"));
+            typeCombo.Items.Add(MakeTagItem("シャットダウン", "POWER_SHUTDOWN"));
+            typeCombo.Items.Add(MakeTagItem("再起動", "POWER_REBOOT"));
+            typeCombo.Items.Add(MakeTagItem("スリープ", "POWER_SLEEP"));
             SetComboByTag(typeCombo, step.Type);
+            if (typeCombo.SelectedIndex < 0)
+                typeCombo.SelectedIndex = 0;
+            CompactComboBoxHelper.AttachFixedToSharedLabels(typeCombo, CompactComboBoxHelper.StepTypeLabels);
+            if (!double.IsNaN(typeCombo.Width) && typeCombo.Width > 0)
+                stepGrid.ColumnDefinitions[2].Width = new GridLength(typeCombo.Width + typeCombo.Margin.Right);
             Grid.SetColumn(typeCombo, 2);
 
             var inputTxt = new TextBox
             {
                 Margin = new Thickness(0, 0, 8, 0),
                 VerticalAlignment = VerticalAlignment.Center,
-                Text = step.Data,
+                Text = PatternListHelper.ToDisplayKeyData(step.Data),
                 MinWidth = 120
             };
             Grid.SetColumn(inputTxt, 3);
@@ -1047,6 +1037,7 @@ namespace LeftHandDevice.Views
 
             Action updateStepUi = () =>
             {
+                bool locked = step.Type == "NONE" || PatternListHelper.IsPowerStepType(step.Type);
                 if (step.Type == "KEY")
                     inputTxt.PlaceholderText = "クリックして入力";
                 else if (step.Type == "MOUSE")
@@ -1055,9 +1046,14 @@ namespace LeftHandDevice.Views
                     inputTxt.PlaceholderText = "コマンド/EXE";
                 else if (step.Type == "WAIT")
                     inputTxt.PlaceholderText = "待機ミリ秒 (例: 500)";
+                else
+                    inputTxt.PlaceholderText = "";
 
-                inputTxt.IsReadOnly = step.Type == "KEY";
+                inputTxt.IsEnabled = !locked;
+                inputTxt.IsReadOnly = locked || step.Type == "KEY";
                 browseBtn.Visibility = step.Type == "CMD" ? Visibility.Visible : Visibility.Collapsed;
+                if (locked)
+                    inputTxt.Text = "";
             };
 
             typeCombo.SelectionChanged += (s, e) =>
@@ -1078,55 +1074,16 @@ namespace LeftHandDevice.Views
                 ScheduleAutoSync(pattern);
             };
 
-            inputTxt.KeyDown += (s, e) =>
+            KeyEventHandler captureKey = (s, e) =>
             {
                 if (step.Type != "KEY") return;
+                string? captured = FormatCapturedKey(e);
+                if (captured == null) return;
                 e.Handled = true;
-
-                VirtualKey actualKey = e.Key;
-                if (actualKey == VirtualKey.Control
-                    || actualKey == VirtualKey.LeftControl
-                    || actualKey == VirtualKey.RightControl
-                    || actualKey == VirtualKey.Shift
-                    || actualKey == VirtualKey.LeftShift
-                    || actualKey == VirtualKey.RightShift
-                    || actualKey == VirtualKey.Menu
-                    || actualKey == VirtualKey.LeftMenu
-                    || actualKey == VirtualKey.RightMenu
-                    || actualKey == VirtualKey.LeftWindows
-                    || actualKey == VirtualKey.RightWindows)
-                {
-                    return;
-                }
-
-                string modifiers = "";
-                if (IsKeyDown(VirtualKey.Control) || IsKeyDown(VirtualKey.LeftControl) || IsKeyDown(VirtualKey.RightControl))
-                    modifiers += "Ctrl+";
-                if (IsKeyDown(VirtualKey.Shift) || IsKeyDown(VirtualKey.LeftShift) || IsKeyDown(VirtualKey.RightShift))
-                    modifiers += "Shift+";
-                if (IsKeyDown(VirtualKey.Menu) || IsKeyDown(VirtualKey.LeftMenu) || IsKeyDown(VirtualKey.RightMenu))
-                    modifiers += "Alt+";
-
-                string keyStr = actualKey.ToString();
-
-                if (actualKey >= VirtualKey.A && actualKey <= VirtualKey.Z)
-                {
-                    bool shift = IsKeyDown(VirtualKey.Shift)
-                        || IsKeyDown(VirtualKey.LeftShift)
-                        || IsKeyDown(VirtualKey.RightShift);
-                    if (!shift)
-                        keyStr = keyStr.ToLowerInvariant();
-                }
-
-                if (actualKey >= VirtualKey.Number0 && actualKey <= VirtualKey.Number9)
-                    keyStr = ((int)(actualKey - VirtualKey.Number0)).ToString();
-
-                if (actualKey == VirtualKey.Enter) keyStr = "Enter";
-                if (actualKey == VirtualKey.Escape) keyStr = "Esc";
-                if (actualKey == VirtualKey.Space) keyStr = "Space";
-
-                inputTxt.Text = modifiers + keyStr;
+                inputTxt.Text = captured;
             };
+            inputTxt.PreviewKeyDown += captureKey;
+            inputTxt.KeyDown += captureKey;
 
             browseBtn.Click += async (s, e) =>
             {
@@ -1236,6 +1193,13 @@ namespace LeftHandDevice.Views
 
         // ---------- ComboBox ヘルパー ----------
 
+        private static void ApplyCompactComboStyle(ComboBox box)
+        {
+            if (Application.Current.Resources["CompactComboBoxStyle"] is Style style)
+                box.Style = style;
+            box.HorizontalContentAlignment = HorizontalAlignment.Left;
+        }
+
         private static ComboBoxItem MakeTagItem(string content, object tag)
         {
             return new ComboBoxItem { Content = content, Tag = tag };
@@ -1270,6 +1234,91 @@ namespace LeftHandDevice.Views
             if (cb.SelectedItem is ComboBoxItem item)
                 return item.Tag?.ToString();
             return null;
+        }
+
+        private const int VkOemAuto = 0xF3;
+        private const int VkOemEnlw = 0xF4;
+        private const uint ScanHankakuZenkaku = 0x29;
+
+        /// <summary>
+        /// 修飾キーのみなら null。テンキーは NumPad*、半角/全角キーは「半角/全角」。
+        /// </summary>
+        private static string? FormatCapturedKey(KeyRoutedEventArgs e)
+        {
+            VirtualKey actualKey = e.OriginalKey != VirtualKey.None ? e.OriginalKey : e.Key;
+            if (actualKey == VirtualKey.None)
+                actualKey = e.Key;
+
+            if (actualKey == VirtualKey.Control
+                || actualKey == VirtualKey.LeftControl
+                || actualKey == VirtualKey.RightControl
+                || actualKey == VirtualKey.Shift
+                || actualKey == VirtualKey.LeftShift
+                || actualKey == VirtualKey.RightShift
+                || actualKey == VirtualKey.Menu
+                || actualKey == VirtualKey.LeftMenu
+                || actualKey == VirtualKey.RightMenu
+                || actualKey == VirtualKey.LeftWindows
+                || actualKey == VirtualKey.RightWindows)
+            {
+                return null;
+            }
+
+            string modifiers = "";
+            if (IsKeyDown(VirtualKey.Control) || IsKeyDown(VirtualKey.LeftControl) || IsKeyDown(VirtualKey.RightControl))
+                modifiers += "Ctrl+";
+            if (IsKeyDown(VirtualKey.Shift) || IsKeyDown(VirtualKey.LeftShift) || IsKeyDown(VirtualKey.RightShift))
+                modifiers += "Shift+";
+            if (IsKeyDown(VirtualKey.Menu) || IsKeyDown(VirtualKey.LeftMenu) || IsKeyDown(VirtualKey.RightMenu))
+                modifiers += "Alt+";
+
+            int vk = (int)actualKey;
+            uint scan = e.KeyStatus.ScanCode;
+            string keyStr;
+
+            if (actualKey >= VirtualKey.NumberPad0 && actualKey <= VirtualKey.NumberPad9)
+                keyStr = "NumPad" + (int)(actualKey - VirtualKey.NumberPad0);
+            else if (actualKey == VirtualKey.Decimal)
+                keyStr = "NumPadDot";
+            else if (actualKey == VirtualKey.Add)
+                keyStr = "NumPadAdd";
+            else if (actualKey == VirtualKey.Subtract)
+                keyStr = "NumPadSubtract";
+            else if (actualKey == VirtualKey.Multiply)
+                keyStr = "NumPadMultiply";
+            else if (actualKey == VirtualKey.Divide)
+                keyStr = "NumPadDivide";
+            else if (actualKey == VirtualKey.Enter && e.KeyStatus.IsExtendedKey)
+                keyStr = "NumPadEnter";
+            else if (actualKey == VirtualKey.Kanji
+                || vk == VkOemAuto
+                || vk == VkOemEnlw
+                || (actualKey == VirtualKey.None && scan == ScanHankakuZenkaku)
+                || scan == ScanHankakuZenkaku)
+                keyStr = PatternListHelper.KeyHankakuZenkakuDisplay;
+            else if (actualKey >= VirtualKey.A && actualKey <= VirtualKey.Z)
+            {
+                keyStr = actualKey.ToString();
+                bool shift = IsKeyDown(VirtualKey.Shift)
+                    || IsKeyDown(VirtualKey.LeftShift)
+                    || IsKeyDown(VirtualKey.RightShift);
+                if (!shift)
+                    keyStr = keyStr.ToLowerInvariant();
+            }
+            else if (actualKey >= VirtualKey.Number0 && actualKey <= VirtualKey.Number9)
+                keyStr = ((int)(actualKey - VirtualKey.Number0)).ToString();
+            else if (actualKey == VirtualKey.Enter)
+                keyStr = "Enter";
+            else if (actualKey == VirtualKey.Escape)
+                keyStr = "Esc";
+            else if (actualKey == VirtualKey.Space)
+                keyStr = "Space";
+            else if (actualKey == VirtualKey.None)
+                return null;
+            else
+                keyStr = actualKey.ToString();
+
+            return modifiers + keyStr;
         }
 
         private static bool IsKeyDown(VirtualKey key)

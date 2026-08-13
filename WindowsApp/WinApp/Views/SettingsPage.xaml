@@ -23,7 +23,8 @@
                         </StackPanel>
                     </controls:SettingsCard.Header>
                     <ComboBox x:Name="ThemeComboBox"
-                              MinWidth="180"
+                              Style="{StaticResource CompactComboBoxThemeStyle}"
+                              HorizontalAlignment="Right"
                               SelectionChanged="ThemeComboBox_SelectionChanged" />
                 </controls:SettingsCard>
 
@@ -37,7 +38,8 @@
                         </StackPanel>
                     </controls:SettingsCard.Header>
                     <ComboBox x:Name="ActiveButtonCombo"
-                              MinWidth="100"
+                              Style="{StaticResource CompactComboBoxThemeStyle}"
+                              HorizontalAlignment="Right"
                               SelectionChanged="ActiveButtonCombo_SelectionChanged">
                         <ComboBoxItem Content="1" Tag="1" />
                         <ComboBoxItem Content="2" Tag="2" />

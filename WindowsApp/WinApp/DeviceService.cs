@@ -37,6 +37,8 @@ namespace LeftHandDevice
         private List<PatternMacroConfig> _patterns = new();
         private int _activeButtonCount = 5;
         private bool _warningSound = true;
+        private int _volumeStepPercent = 2;
+        private int _patternSchema;
         public int ActiveVolumeCount { get; set; } = 1;
 
         private PatternMacroConfig? _calibrationTarget;
@@ -66,6 +68,7 @@ namespace LeftHandDevice
 
         public int ActiveButtonCount => _activeButtonCount;
         public bool WarningSound => _warningSound;
+        public int VolumeStepPercent => _volumeStepPercent;
 
         public IReadOnlyList<PatternMacroConfig> Patterns => _patterns;
         public IReadOnlyCollection<int> ContinuousActiveButtons => _continuousActiveButtons;
@@ -255,6 +258,11 @@ namespace LeftHandDevice
                     _activeButtonCount = json["ActiveButtonCount"]!.Value<int>();
                 if (json["WarningSound"] != null)
                     _warningSound = json["WarningSound"]!.Value<bool>();
+                if (json["VolumeStepPercent"] != null)
+                    _volumeStepPercent = PatternListHelper.NormalizeVolumeStepPercent(
+                        json["VolumeStepPercent"]!.Value<int>());
+                if (json["PatternSchema"] != null)
+                    _patternSchema = json["PatternSchema"]!.Value<int>();
             }
             catch { }
             ActiveVolumeCount = 1;
@@ -286,6 +294,20 @@ namespace LeftHandDevice
             EnsureBasePatterns();
             PatternListHelper.EnsureVolumePattern(_patterns);
             RaisePatternsChanged();
+        }
+
+        public void SetVolumeStepPercent(int percent)
+        {
+            percent = PatternListHelper.NormalizeVolumeStepPercent(percent);
+            if (_volumeStepPercent == percent) return;
+            _volumeStepPercent = percent;
+            PatchAppSettings(s => s["VolumeStepPercent"] = percent);
+            var vp = PatternListHelper.GetVolumePattern(_patterns);
+            if (vp != null)
+                vp.VolLimit = percent;
+            SavePatterns();
+            if (IsConnected)
+                SyncPotConfig();
         }
 
         public void SetWarningSound(bool enabled)
@@ -328,7 +350,16 @@ namespace LeftHandDevice
                     catch { }
                 }
 
+                if (_patternSchema < 2)
+                {
+                    PatternListHelper.MigrateLegacyTriggers(_patterns);
+                    _patternSchema = 2;
+                    PatchAppSettings(s => s["PatternSchema"] = 2);
+                    SavePatterns();
+                }
+
                 PatternListHelper.MigrateVolumePatterns(_patterns);
+                PatternListHelper.NormalizeKeyDisplayNames(_patterns);
 
                 // 初回起動時など空の場合、不足分を補う
                 if (!File.Exists(_patternsFilePath) && _patterns.Count < 5)
@@ -426,49 +457,65 @@ namespace LeftHandDevice
             if (_patterns.Count >= 30)
                 return null;
 
-            int tType = 1;
+            int tType = PatternListHelper.TriggerLong;
             int param1 = 1;
             int param2 = 2;
             bool foundVacant = false;
 
             for (int i = 1; i <= _activeButtonCount; i++)
             {
-                for (int j = 1; j <= _activeButtonCount; j++)
+                var temp = new PatternMacroConfig
                 {
-                    if (i == j) continue;
-                    var temp = new PatternMacroConfig
-                    {
-                        TriggerType = 1,
-                        TriggerParam1 = i,
-                        TriggerParam2 = j
-                    };
-                    if (!CheckDuplicate(temp))
-                    {
-                        tType = 1;
-                        param1 = i;
-                        param2 = j;
-                        foundVacant = true;
-                        break;
-                    }
+                    TriggerType = PatternListHelper.TriggerLong,
+                    TriggerParam1 = i
+                };
+                if (!CheckDuplicate(temp))
+                {
+                    tType = PatternListHelper.TriggerLong;
+                    param1 = i;
+                    param2 = 0;
+                    foundVacant = true;
+                    break;
                 }
-                if (foundVacant) break;
             }
 
             if (!foundVacant)
             {
                 for (int i = 1; i <= _activeButtonCount; i++)
                 {
-                    for (int j = 2; j <= 3; j++)
+                    var temp = new PatternMacroConfig
                     {
+                        TriggerType = PatternListHelper.TriggerDouble,
+                        TriggerParam1 = i,
+                        TriggerParam2 = 2
+                    };
+                    if (!CheckDuplicate(temp))
+                    {
+                        tType = PatternListHelper.TriggerDouble;
+                        param1 = i;
+                        param2 = 2;
+                        foundVacant = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!foundVacant)
+            {
+                for (int i = 1; i <= _activeButtonCount; i++)
+                {
+                    for (int j = 1; j <= _activeButtonCount; j++)
+                    {
+                        if (i == j) continue;
                         var temp = new PatternMacroConfig
                         {
-                            TriggerType = 2,
+                            TriggerType = PatternListHelper.TriggerSimul,
                             TriggerParam1 = i,
                             TriggerParam2 = j
                         };
                         if (!CheckDuplicate(temp))
                         {
-                            tType = 2;
+                            tType = PatternListHelper.TriggerSimul;
                             param1 = i;
                             param2 = j;
                             foundVacant = true;
@@ -564,10 +611,11 @@ namespace LeftHandDevice
 
         public string GenerateAutoName(PatternMacroConfig p)
         {
-            if (p.TriggerType == 0) return $"ボタン{p.TriggerParam1}";
-            if (p.TriggerType == 1) return $"ボタン{p.TriggerParam1}とボタン{p.TriggerParam2}";
-            if (p.TriggerType == 2) return $"ボタン{p.TriggerParam1}を{p.TriggerParam2}回";
-            if (p.TriggerType == 3) return "ボリューム（エンコーダ）";
+            if (p.TriggerType == PatternListHelper.TriggerShort) return $"ボタン{p.TriggerParam1}";
+            if (p.TriggerType == PatternListHelper.TriggerLong) return $"ボタン{p.TriggerParam1} 長押し";
+            if (p.TriggerType == PatternListHelper.TriggerSimul) return $"ボタン{p.TriggerParam1}とボタン{p.TriggerParam2}";
+            if (p.TriggerType == PatternListHelper.TriggerDouble) return $"ボタン{p.TriggerParam1} ダブルクリック";
+            if (p.TriggerType == PatternListHelper.TriggerVolume) return "ボリューム（エンコーダ）";
             return "パターン";
         }
 
@@ -578,17 +626,17 @@ namespace LeftHandDevice
                 if (p == target) continue;
                 if (p.TriggerType != target.TriggerType) continue;
 
-                if (target.TriggerType == 0 && target.TriggerParam1 == p.TriggerParam1)
+                if (target.TriggerType == PatternListHelper.TriggerShort && target.TriggerParam1 == p.TriggerParam1)
                     return true;
-                if (target.TriggerType == 1 &&
+                if (target.TriggerType == PatternListHelper.TriggerLong && target.TriggerParam1 == p.TriggerParam1)
+                    return true;
+                if (target.TriggerType == PatternListHelper.TriggerSimul &&
                     ((target.TriggerParam1 == p.TriggerParam1 && target.TriggerParam2 == p.TriggerParam2) ||
                      (target.TriggerParam1 == p.TriggerParam2 && target.TriggerParam2 == p.TriggerParam1)))
                     return true;
-                if (target.TriggerType == 2 &&
-                    target.TriggerParam1 == p.TriggerParam1 &&
-                    target.TriggerParam2 == p.TriggerParam2)
+                if (target.TriggerType == PatternListHelper.TriggerDouble && target.TriggerParam1 == p.TriggerParam1)
                     return true;
-                if (target.TriggerType == 3 && target.TriggerParam1 == p.TriggerParam1)
+                if (target.TriggerType == PatternListHelper.TriggerVolume && target.TriggerParam1 == p.TriggerParam1)
                     return true;
             }
             return false;
@@ -604,7 +652,7 @@ namespace LeftHandDevice
             if (changedPattern != null)
             {
                 _unsyncedChangedButtons.Add(changedPattern.TriggerParam1 - 1);
-                if (changedPattern.TriggerType == 1 && changedPattern.TriggerParam2 > 0)
+                if (changedPattern.TriggerType == PatternListHelper.TriggerSimul && changedPattern.TriggerParam2 > 0)
                     _unsyncedChangedButtons.Add(changedPattern.TriggerParam2 - 1);
             }
 
@@ -672,17 +720,17 @@ namespace LeftHandDevice
                     bool isDuplicate = false;
                     if (p1.TriggerType == p2.TriggerType)
                     {
-                        if (p1.TriggerType == 0 && p1.TriggerParam1 == p2.TriggerParam1)
+                        if (p1.TriggerType == PatternListHelper.TriggerShort && p1.TriggerParam1 == p2.TriggerParam1)
                             isDuplicate = true;
-                        if (p1.TriggerType == 1 &&
+                        if (p1.TriggerType == PatternListHelper.TriggerLong && p1.TriggerParam1 == p2.TriggerParam1)
+                            isDuplicate = true;
+                        if (p1.TriggerType == PatternListHelper.TriggerSimul &&
                             ((p1.TriggerParam1 == p2.TriggerParam1 && p1.TriggerParam2 == p2.TriggerParam2) ||
                              (p1.TriggerParam1 == p2.TriggerParam2 && p1.TriggerParam2 == p2.TriggerParam1)))
                             isDuplicate = true;
-                        if (p1.TriggerType == 2 &&
-                            p1.TriggerParam1 == p2.TriggerParam1 &&
-                            p1.TriggerParam2 == p2.TriggerParam2)
+                        if (p1.TriggerType == PatternListHelper.TriggerDouble && p1.TriggerParam1 == p2.TriggerParam1)
                             isDuplicate = true;
-                        if (p1.TriggerType == 3 && p1.TriggerParam1 == p2.TriggerParam1)
+                        if (p1.TriggerType == PatternListHelper.TriggerVolume && p1.TriggerParam1 == p2.TriggerParam1)
                             isDuplicate = true;
                     }
 
@@ -700,12 +748,13 @@ namespace LeftHandDevice
                 _serialPort.WriteLine("CLEAR_ALL");
                 System.Threading.Thread.Sleep(50);
 
-                int limit = Math.Min(_patterns.Count, 30);
+                int limit = Math.Min(_patterns.Count, 20);
                 for (int pIndex = 0; pIndex < limit; pIndex++)
                 {
                     var p = _patterns[pIndex];
                     var validSteps = p.Steps
-                        .Where(st => !string.IsNullOrEmpty(st.Data) && st.Data != "NONE")
+                        .Where(st => PatternListHelper.IsKeepStepWithoutData(st.Type)
+                            || (!string.IsNullOrEmpty(st.Data) && st.Data != "NONE"))
                         .ToList();
                     int steps = validSteps.Count;
 
@@ -716,7 +765,9 @@ namespace LeftHandDevice
                     for (int sIndex = 0; sIndex < steps; sIndex++)
                     {
                         var st = validSteps[sIndex];
-                        string safeData = string.IsNullOrEmpty(st.Data) ? "NONE" : st.Data;
+                        string safeData = string.IsNullOrEmpty(st.Data) ? "-" : st.Data;
+                        if (st.Type == "KEY")
+                            safeData = PatternListHelper.ToFirmwareKeyData(safeData);
                         _serialPort.WriteLine($"SET_STEP:{pIndex}:{sIndex}:{st.Type}:{safeData}");
                         System.Threading.Thread.Sleep(20);
                     }
@@ -756,12 +807,12 @@ namespace LeftHandDevice
 
         public void SyncPotConfig()
         {
-            var vp = _patterns.FirstOrDefault(p => p.TriggerType == 3 && p.TriggerParam1 == 1);
+            var vp = PatternListHelper.GetVolumePattern(_patterns);
             if (vp == null) return;
             vp.PotMin = 0;
             vp.PotMax = 4095;
-            vp.VolLimit = 100;
-            SendSerialCommand("SET_POT_CONFIG:0:4095:100");
+            vp.VolLimit = _volumeStepPercent;
+            SendSerialCommand($"SET_POT_CONFIG:0:4095:{_volumeStepPercent}");
             System.Threading.Thread.Sleep(50);
             SendSerialCommand("SAVE_CONFIG");
         }

@@ -41,7 +41,6 @@ dotnet publish $csproj `
     -p:Platform=x64 `
     -r win-x64 `
     --self-contained true `
-    -p:WindowsAppSDKSelfContained=true `
     -p:PublishSingleFile=false `
     -o $publishDir
 

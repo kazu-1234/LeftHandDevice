@@ -161,7 +161,8 @@ _window.AppWindow.TitleBar.ButtonHoverBackgroundColor = hover; // テーマに�
 
 - **`Settings.cs`**: JSON（Newtonsoft.Json）で `%AppData%\<AppName>\settings.json` に保存。ウィンドウ位置・サイズ・最大化状態、テーマ設定、`HideTrayIcon` を保持します。
 - **テーマ**: `AppThemePreference`（`System` / `Light` / `Dark`、既定値は `System`）。`ThemeService` がルート要素（`RootGrid`）へ反映し、`ThemeChanged` イベントで `TitleBarThemeHelper` 等に通知します。設定画面には必ず 3 択のテーマ切替 UI を用意してください。
-- **アップデート確認**: `UpdateChecker.LatestReleaseApiUrl` に GitHub Releases API の URL（`https://api.github.com/repos/<owner>/<repo>/releases/latest`）を設定すると有効になります。未設定時は `NotConfigured` を返すだけで、エラーにはなりません。
+- **アップデート確認（SPM 正本）**: Info は手動確認カード → InfoBar → 自動確認トグル → Install。ロジックは `WinUiAppTemplate/Shared` の `WinUiShared`（`UpdateFlow`）。`LatestReleaseApiUrl` 未設定時は `NotConfigured`。
+- **自動起動**: LeftHandDevice 型のため実装しない（トレイ常駐なし）。
 - **多言語化**: `Strings/ja-JP/Resources.resw` と `Strings/en-US/Resources.resw` に日本語・英語の文言を用意し、`Strings.Get` / `Strings.Format` 経由で取得します（`ApplicationDefaultLanguage` は `ja-JP`）。新しい文言を追加したら両方の `.resw` に追記してください。
 
 ## 7. ファイル対応表
@@ -180,6 +181,7 @@ _window.AppWindow.TitleBar.ButtonHoverBackgroundColor = hover; // テーマに�
 | `Settings.cs` | JSON 設定の読み書き |
 | `ThemeService.cs` | ライト/ダーク/システム連動テーマの適用 |
 | `UpdateChecker.cs` | GitHub Releases 経由のアップデート確認 |
+| `UpdateFlowService.cs` | アプリ側入口。実体は WinUiShared.UpdateFlow |
 | `Strings.cs` + `Strings/*/Resources.resw` | 多言語文字列リソース |
 | `Views/HomePage.xaml*`, `Views/InfoPage.xaml*`, `Views/SettingsPage.xaml*` | 各ページ（Settings ページは必須） |
 | `Views/PageScrollHost.xaml*` | ページ共通の必要時のみスクロールする ScrollViewer ラッパー |

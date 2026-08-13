@@ -8,12 +8,13 @@ using WinRT.Interop;
 namespace LeftHandDevice
 {
     /// <summary>
-    /// ウィンドウ位置・サイズ・最大化の保存／復元。
-    /// ※ SetWindowPlacement の ShowCmd=Maximized を Activate 前に使うと WinUI で不可視になるため使わない。
+    /// Win32 WINDOWPLACEMENT で通常サイズ・位置・最大化状態を正確に保存／復元する。
     /// </summary>
     internal static class WindowPlacementHelper
     {
         private const int SwHide = 0;
+        private const int SwShowNormal = 1;
+        private const int SwShowMinimized = 2;
         private const int SwShowMaximized = 3;
         private const int SwMinimized = 6;
 
@@ -31,7 +32,7 @@ namespace LeftHandDevice
             if (!GetWindowPlacement(hwnd, ref placement))
                 return;
 
-            if (placement.ShowCmd == SwMinimized || placement.ShowCmd == SwHide)
+            if (placement.ShowCmd == SwShowMinimized || placement.ShowCmd == SwMinimized || placement.ShowCmd == SwHide)
                 return;
 
             var normal = placement.NormalPosition;
@@ -44,13 +45,10 @@ namespace LeftHandDevice
             settings.WindowY = normal.Top;
             settings.WindowWidth = width;
             settings.WindowHeight = height;
-            settings.WindowMaximized = placement.ShowCmd == SwShowMaximized
-                || (window.AppWindow.Presenter is OverlappedPresenter op
-                    && op.State == OverlappedPresenterState.Maximized);
+            settings.WindowMaximized = placement.ShowCmd == SwShowMaximized;
             settings.Save();
         }
 
-        /// <summary>通常サイズ・位置だけ復元する（最大化は Activate 後に ApplyMaximizedIfNeeded）。</summary>
         public static void Restore(Window window, Settings settings, int defaultWidth, int defaultHeight)
         {
             IntPtr hwnd = WindowNative.GetWindowHandle(window);
@@ -90,18 +88,24 @@ namespace LeftHandDevice
                 y = 100;
             }
 
-            // MoveAndResize のみ（ShowCmd は触らない）
+            var placement = new WindowPlacement
+            {
+                Length = Marshal.SizeOf<WindowPlacement>(),
+                Flags = 0,
+                ShowCmd = settings.WindowMaximized ? SwShowMaximized : SwShowNormal,
+                MinPosition = new Point { X = -1, Y = -1 },
+                MaxPosition = new Point { X = -1, Y = -1 },
+                NormalPosition = new Rect
+                {
+                    Left = x,
+                    Top = y,
+                    Right = x + width,
+                    Bottom = y + height
+                }
+            };
+
             window.AppWindow.MoveAndResize(new RectInt32(x, y, width, height));
-        }
-
-        /// <summary>ウィンドウ表示後に最大化を適用する。</summary>
-        public static void ApplyMaximizedIfNeeded(Window window, Settings settings)
-        {
-            if (!settings.WindowMaximized)
-                return;
-
-            if (window.AppWindow.Presenter is OverlappedPresenter presenter)
-                presenter.Maximize();
+            SetWindowPlacement(hwnd, ref placement);
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -133,5 +137,8 @@ namespace LeftHandDevice
 
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool GetWindowPlacement(IntPtr hWnd, ref WindowPlacement lpwndpl);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetWindowPlacement(IntPtr hWnd, ref WindowPlacement lpwndpl);
     }
 }

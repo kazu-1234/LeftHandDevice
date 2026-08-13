@@ -1,4 +1,4 @@
-// v2.0.10
+// v2.2.2
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using System;
@@ -25,6 +25,7 @@ namespace LeftHandDevice
         private CancellationTokenSource? _listenerCts;
         private int _exitStarted; // Interlocked: 0/1
         private bool _isExitingProcess;
+        private bool _startupUpdateCheckScheduled;
 
         public AppRuntime(Application app, Settings settings, DispatcherQueue dispatcherQueue)
         {
@@ -77,6 +78,16 @@ namespace LeftHandDevice
             _mainWindow = new MainWindow(this);
             _mainWindow.Closed += MainWindow_Closed;
             _mainWindow.PrepareAndActivate(pageTag);
+            ScheduleStartupUpdateCheckIfNeeded();
+        }
+
+        private void ScheduleStartupUpdateCheckIfNeeded()
+        {
+            if (_startupUpdateCheckScheduled || _mainWindow == null)
+                return;
+
+            _startupUpdateCheckScheduled = true;
+            _ = UpdateFlowService.TryStartupCheckAsync(_mainWindow, _settings);
         }
 
         /// <summary>× 押下直後（Closing）。位置保存のみ。重い切断は Closed 後に行う。</summary>

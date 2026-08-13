@@ -60,6 +60,17 @@
                 <Setter Property="Padding" Value="16,8" />
                 <Setter Property="HorizontalAlignment" Value="Left" />
             </Style>
+
+            <!-- 左右 Padding 12px・文字左揃え。幅は CompactComboBoxHelper -->
+            <Style x:Key="CompactComboBoxStyle" TargetType="ComboBox" BasedOn="{StaticResource DefaultComboBoxStyle}">
+                <Setter Property="Padding" Value="12,2,12,2" />
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="HorizontalContentAlignment" Value="Left" />
+            </Style>
+            <Style x:Key="CompactComboBoxThemeStyle" TargetType="ComboBox" BasedOn="{StaticResource CompactComboBoxStyle}">
+                <Setter Property="HorizontalAlignment" Value="Right" />
+            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>
