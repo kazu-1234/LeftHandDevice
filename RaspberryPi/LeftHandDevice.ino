@@ -1,6 +1,6 @@
 ﻿/*
  * LeftHandDevice.ino
- * v2.0.2
+ * v2.0.3
  *
  * Raspberry Pi Pico 2 W 用 左手デバイスファームウェア
  * 短押し・長押し（Thunder_Sensor 準拠）・同時押し・ダブルクリック・EEPROM 可変パターン
@@ -8,6 +8,7 @@
 
 #include <Keyboard.h>
 #include <EEPROM.h>
+#include <string.h>
 #include <MouseAbsolute.h>
 #include <USB.h>
 #include "class/hid/hid_device.h"
@@ -34,8 +35,10 @@ static const uint8_t DESC_HID_SYSTEM_CONTROL[] = {
 };
 static uint8_t hidSystemLocalId = 0;
 
-#define EEPROM_SIZE 8192
-#define CONFIG_MAGIC 0x1A2B3E05
+#define EEPROM_SIZE 4096
+#define CONFIG_MAGIC 0x1A2B3E06
+#define CONFIG_HDR_SIZE 10
+#define STEP_PAYLOAD_BYTES 34
 
 const int PIN_BTN_MODE = 16;
 const int PIN_LED_MODE = 10;
@@ -296,15 +299,185 @@ void flashLed2(int ledPin1, int ledPin2) {
   digitalWrite(ledPin2, LOW);
 }
 
+static uint32_t crc32Update(uint32_t crc, uint8_t data) {
+  crc ^= data;
+  for (int i = 0; i < 8; i++) {
+    if (crc & 1) crc = (crc >> 1) ^ 0xEDB88320UL;
+    else crc >>= 1;
+  }
+  return crc;
+}
+
+static uint32_t crc32Buf(const uint8_t* data, uint16_t len) {
+  uint32_t crc = 0xFFFFFFFFUL;
+  for (uint16_t i = 0; i < len; i++) crc = crc32Update(crc, data[i]);
+  return crc ^ 0xFFFFFFFFUL;
+}
+
+static bool eepWriteU8(uint16_t* off, uint8_t v) {
+  if (*off >= EEPROM_SIZE) return false;
+  EEPROM.write(*off, v);
+  (*off)++;
+  return true;
+}
+
+static bool eepWriteU16(uint16_t* off, uint16_t v) {
+  return eepWriteU8(off, (uint8_t)(v & 0xFF)) && eepWriteU8(off, (uint8_t)(v >> 8));
+}
+
+static bool eepWriteU32(uint16_t* off, uint32_t v) {
+  return eepWriteU16(off, (uint16_t)(v & 0xFFFF))
+      && eepWriteU16(off, (uint16_t)(v >> 16));
+}
+
+static bool eepWriteBytes(uint16_t* off, const uint8_t* src, uint16_t n) {
+  for (uint16_t i = 0; i < n; i++) {
+    if (!eepWriteU8(off, src[i])) return false;
+  }
+  return true;
+}
+
+static bool eepReadU8(uint16_t* off, uint8_t* v) {
+  if (*off >= EEPROM_SIZE) return false;
+  *v = EEPROM.read(*off);
+  (*off)++;
+  return true;
+}
+
+static bool eepReadU16(uint16_t* off, uint16_t* v) {
+  uint8_t lo = 0, hi = 0;
+  if (!eepReadU8(off, &lo) || !eepReadU8(off, &hi)) return false;
+  *v = (uint16_t)lo | ((uint16_t)hi << 8);
+  return true;
+}
+
+static bool eepReadU32(uint16_t* off, uint32_t* v) {
+  uint16_t lo = 0, hi = 0;
+  if (!eepReadU16(off, &lo) || !eepReadU16(off, &hi)) return false;
+  *v = (uint32_t)lo | ((uint32_t)hi << 16);
+  return true;
+}
+
+static bool eepReadBytes(uint16_t* off, uint8_t* dst, uint16_t n) {
+  for (uint16_t i = 0; i < n; i++) {
+    if (!eepReadU8(off, &dst[i])) return false;
+  }
+  return true;
+}
+
+static uint16_t packedPayloadSize() {
+  uint16_t n = 6;
+  uint8_t count = config.patternCount;
+  if (count > MAX_PATTERNS) count = MAX_PATTERNS;
+  for (uint8_t i = 0; i < count; i++) {
+    uint8_t steps = config.patterns[i].stepCount;
+    if (steps > 10) steps = 10;
+    n += 6 + (uint16_t)steps * (1 + STEP_PAYLOAD_BYTES);
+  }
+  return n;
+}
+
+static uint8_t eepPayload[EEPROM_SIZE - CONFIG_HDR_SIZE];
+
+static bool packConfigToEeprom() {
+  uint16_t payloadLen = packedPayloadSize();
+  if ((uint16_t)(CONFIG_HDR_SIZE + payloadLen) > EEPROM_SIZE) return false;
+
+  uint16_t w = 0;
+  eepPayload[w++] = config.patternCount > MAX_PATTERNS ? MAX_PATTERNS : config.patternCount;
+  eepPayload[w++] = (uint8_t)(config.potMin & 0xFF);
+  eepPayload[w++] = (uint8_t)(config.potMin >> 8);
+  eepPayload[w++] = (uint8_t)(config.potMax & 0xFF);
+  eepPayload[w++] = (uint8_t)(config.potMax >> 8);
+  eepPayload[w++] = config.volLimit;
+
+  uint8_t count = eepPayload[0];
+  for (uint8_t i = 0; i < count; i++) {
+    PatternConfig* pat = &config.patterns[i];
+    uint8_t steps = pat->stepCount > 10 ? 10 : pat->stepCount;
+    eepPayload[w++] = pat->triggerType;
+    eepPayload[w++] = pat->param1;
+    eepPayload[w++] = pat->param2;
+    eepPayload[w++] = steps;
+    eepPayload[w++] = (uint8_t)(pat->repeatInterval & 0xFF);
+    eepPayload[w++] = (uint8_t)(pat->repeatInterval >> 8);
+    for (uint8_t s = 0; s < steps; s++) {
+      eepPayload[w++] = pat->steps[s].type;
+      memcpy(eepPayload + w, pat->steps[s].payload.cmdString, STEP_PAYLOAD_BYTES);
+      w += STEP_PAYLOAD_BYTES;
+    }
+  }
+  if (w != payloadLen) return false;
+
+  uint32_t crc = crc32Buf(eepPayload, payloadLen);
+  uint16_t off = 0;
+  if (!eepWriteU32(&off, CONFIG_MAGIC)) return false;
+  if (!eepWriteU16(&off, payloadLen)) return false;
+  if (!eepWriteU32(&off, crc)) return false;
+  if (!eepWriteBytes(&off, eepPayload, payloadLen)) return false;
+  return EEPROM.commit();
+}
+
+static bool unpackConfigFromEeprom() {
+  uint16_t off = 0;
+  uint32_t magic = 0;
+  uint16_t payloadLen = 0;
+  uint32_t crcStored = 0;
+  if (!eepReadU32(&off, &magic) || magic != CONFIG_MAGIC) return false;
+  if (!eepReadU16(&off, &payloadLen)) return false;
+  if (payloadLen == 0 || payloadLen > EEPROM_SIZE - CONFIG_HDR_SIZE) return false;
+  if (!eepReadU32(&off, &crcStored)) return false;
+  if (!eepReadBytes(&off, eepPayload, payloadLen)) return false;
+  if (crc32Buf(eepPayload, payloadLen) != crcStored) return false;
+  if (payloadLen < 6) return false;
+
+  memset(&config, 0, sizeof(config));
+  config.magic = CONFIG_MAGIC;
+  uint16_t r = 0;
+  uint8_t count = eepPayload[r++];
+  config.potMin = (uint16_t)eepPayload[r] | ((uint16_t)eepPayload[r + 1] << 8);
+  r += 2;
+  config.potMax = (uint16_t)eepPayload[r] | ((uint16_t)eepPayload[r + 1] << 8);
+  r += 2;
+  config.volLimit = eepPayload[r++];
+  if (count > MAX_PATTERNS) count = MAX_PATTERNS;
+  config.patternCount = count;
+
+  for (uint8_t i = 0; i < count; i++) {
+    if (r + 6 > payloadLen) return false;
+    PatternConfig* pat = &config.patterns[i];
+    pat->triggerType = eepPayload[r++];
+    pat->param1 = eepPayload[r++];
+    pat->param2 = eepPayload[r++];
+    uint8_t steps = eepPayload[r++];
+    if (steps > 10) steps = 10;
+    pat->stepCount = steps;
+    pat->repeatInterval = (uint16_t)eepPayload[r] | ((uint16_t)eepPayload[r + 1] << 8);
+    r += 2;
+    for (uint8_t s = 0; s < steps; s++) {
+      if (r + 1 + STEP_PAYLOAD_BYTES > payloadLen) return false;
+      memset(&pat->steps[s], 0, sizeof(MacroStep));
+      pat->steps[s].type = eepPayload[r++];
+      memcpy(pat->steps[s].payload.cmdString, eepPayload + r, STEP_PAYLOAD_BYTES);
+      r += STEP_PAYLOAD_BYTES;
+    }
+  }
+  return true;
+}
+
+static void applyDefaultConfig() {
+  memset(&config, 0, sizeof(config));
+  config.magic = CONFIG_MAGIC;
+  config.patternCount = 0;
+  config.potMin = 0;
+  config.potMax = 4095;
+  config.volLimit = 2;
+}
+
 void loadConfig() {
-  EEPROM.get(0, config);
-  if (config.magic != CONFIG_MAGIC) {
-    config.magic = CONFIG_MAGIC;
-    config.patternCount = 0;
-    config.potMin = 0;
-    config.potMax = 4095;
-    config.volLimit = 2;
-    saveConfig();
+  if (!unpackConfigFromEeprom()) {
+    applyDefaultConfig();
+    packConfigToEeprom();
   }
   if (config.volLimit != 2 && config.volLimit != 4 && config.volLimit != 6
       && config.volLimit != 8 && config.volLimit != 10) {
@@ -312,9 +485,9 @@ void loadConfig() {
   }
 }
 
-void saveConfig() {
-  EEPROM.put(0, config);
-  EEPROM.commit();
+bool saveConfig() {
+  config.magic = CONFIG_MAGIC;
+  return packConfigToEeprom();
 }
 
 static void executeWinR(const char* cmd) {
@@ -614,7 +787,8 @@ void handleSerialCommand(char* cmdLine) {
   }
 
   if (strncmp(cmdLine, "SAVE_CONFIG", 11) == 0) {
-    saveConfig();
+    if (saveConfig()) Serial.println("SAVE_OK");
+    else Serial.println("SAVE_ERR");
     return;
   }
   if (strncmp(cmdLine, "GET_ADC", 7) == 0) {

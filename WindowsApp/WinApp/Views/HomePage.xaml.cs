@@ -155,7 +155,7 @@ namespace LeftHandDevice.Views
             bool connected = Device.IsConnected;
             ConnectButton.Content = connected ? "切断する" : "接続する";
             ComPortComboBox.IsEnabled = !connected && !_isSerialBusy;
-            ConnectButton.IsEnabled = !_isSerialBusy;
+            ConnectButton.IsEnabled = !_isSerialBusy || connected;
         }
 
         private bool _isSerialBusy;
@@ -227,6 +227,8 @@ namespace LeftHandDevice.Views
         {
             if (_hasTriedAutoConnect || Device == null || Device.IsConnected)
                 return;
+            if (!Device.AutoConnectAllowed)
+                return;
 
             string? savedPort = Device.LoadSavedComPort();
             if (string.IsNullOrEmpty(savedPort)
@@ -234,25 +236,27 @@ namespace LeftHandDevice.Views
                 return;
 
             _hasTriedAutoConnect = true;
-            _ = DeferredAutoConnectAsync(savedPort);
+            _ = DeferredAutoConnectAsync(savedPort, Device.ConnectEpoch);
         }
 
-        private async System.Threading.Tasks.Task DeferredAutoConnectAsync(string port)
+        private async System.Threading.Tasks.Task DeferredAutoConnectAsync(string port, int epoch)
         {
             try
             {
                 await System.Threading.Tasks.Task.Delay(300);
                 if (Device == null || Device.IsConnected || _isSerialBusy)
                     return;
+                if (!Device.AutoConnectAllowed || Device.ConnectEpoch != epoch)
+                    return;
 
                 _isSerialBusy = true;
                 UpdateConnectionUi();
                 bool ok = await System.Threading.Tasks.Task.Run(() => Device.Connect(port));
-                if (ok)
+                if (ok && Device.AutoConnectAllowed && Device.ConnectEpoch == epoch)
                     Device.StartVolumeMonitoring();
                 _isSerialBusy = false;
                 UpdateConnectionUi();
-                if (!ok && XamlRoot != null)
+                if (!ok && Device.AutoConnectAllowed && Device.ConnectEpoch == epoch && XamlRoot != null)
                     await ShowMessageAsync("接続失敗", $"ポート {port} への接続に失敗しました。");
             }
             catch (Exception ex)
@@ -267,7 +271,8 @@ namespace LeftHandDevice.Views
 
         private async void ConnectButton_Click(object sender, RoutedEventArgs e)
         {
-            if (Device == null || _isSerialBusy) return;
+            if (Device == null) return;
+            if (_isSerialBusy && !Device.IsConnected) return;
 
             if (Device.IsConnected)
             {

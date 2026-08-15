@@ -6,6 +6,7 @@ using System.IO;
 using System.IO.Ports;
 using System.Linq;
 using System.Media;
+using System.Threading;
 using Microsoft.UI.Dispatching;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -53,6 +54,8 @@ namespace LeftHandDevice
         private bool _suppressAutoSync;
         private bool _disposed;
         private readonly object _serialGate = new();
+        private readonly ManualResetEventSlim _saveAckEvent = new(false);
+        private volatile bool _saveAckOk;
 
         public event Action? PatternsChanged;
         public event Action? ConnectionChanged;
@@ -62,6 +65,12 @@ namespace LeftHandDevice
         public event Action<string?>? VolumeHintChanged;
         /// <summary>(volumeIndex, adcValue)</summary>
         public event Action<int, int>? AdcReceived;
+
+        /// <summary>ユーザーが切断したあとは、画面再表示でも自動接続しない。</summary>
+        public bool AutoConnectAllowed { get; private set; } = true;
+
+        /// <summary>切断で進める世代。進行中の自動接続を無効化する。</summary>
+        public int ConnectEpoch { get; private set; }
 
         public bool IsConnected =>
             _isConnected && _serialPort != null && _serialPort.IsOpen;
@@ -189,6 +198,8 @@ namespace LeftHandDevice
 
         public void Disconnect()
         {
+            AutoConnectAllowed = false;
+            ConnectEpoch++;
             lock (_serialGate)
             {
                 DisconnectCore(sendVolumeModeOff: true, raiseEvents: true, waitForClose: true);
@@ -774,8 +785,8 @@ namespace LeftHandDevice
                 }
 
                 SyncPotConfig();
-                _serialPort.WriteLine("SAVE_CONFIG");
-                System.Threading.Thread.Sleep(50);
+                if (!SendSaveConfigAndWait())
+                    return false;
                 return true;
             }
             catch (Exception ex)
@@ -805,16 +816,42 @@ namespace LeftHandDevice
             try { _serialPort.WriteLine(cmd); } catch { }
         }
 
-        public void SyncPotConfig()
+        /// <summary>SAVE_CONFIG を送り SAVE_OK を待つ。失敗時は 1 回リトライ。</summary>
+        private bool SendSaveConfigAndWait()
+        {
+            if (_disposed || !IsConnected || _serialPort == null)
+                return false;
+
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                try
+                {
+                    _saveAckEvent.Reset();
+                    _serialPort.WriteLine("SAVE_CONFIG");
+                    if (_saveAckEvent.Wait(TimeSpan.FromMilliseconds(1000)))
+                    {
+                        if (_saveAckOk)
+                            return true;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine("SAVE_CONFIG wait: " + ex.Message);
+                }
+            }
+            return false;
+        }
+
+        public bool SyncPotConfig()
         {
             var vp = PatternListHelper.GetVolumePattern(_patterns);
-            if (vp == null) return;
+            if (vp == null) return false;
             vp.PotMin = 0;
             vp.PotMax = 4095;
             vp.VolLimit = _volumeStepPercent;
             SendSerialCommand($"SET_POT_CONFIG:0:4095:{_volumeStepPercent}");
             System.Threading.Thread.Sleep(50);
-            SendSerialCommand("SAVE_CONFIG");
+            return SendSaveConfigAndWait();
         }
 
         public PatternMacroConfig? GetVolumePattern()
@@ -874,6 +911,13 @@ namespace LeftHandDevice
             {
                 if (_serialPort == null || !_serialPort.IsOpen) return;
                 string line = _serialPort.ReadLine().Trim();
+
+                if (line == "SAVE_OK" || line == "SAVE_ERR")
+                {
+                    _saveAckOk = line == "SAVE_OK";
+                    _saveAckEvent.Set();
+                    return;
+                }
 
                 if (line.StartsWith("ADC:"))
                 {
@@ -987,6 +1031,7 @@ namespace LeftHandDevice
 
             try { _volumeController?.Dispose(); } catch { }
             _volumeController = null;
+            try { _saveAckEvent.Dispose(); } catch { }
         }
     }
 }

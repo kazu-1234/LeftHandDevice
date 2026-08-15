@@ -2,7 +2,7 @@
 ; Usage: scripts\build-installer.ps1
 
 #ifndef MyAppVersion
-  #define MyAppVersion "2.2.4"
+  #define MyAppVersion "2.2.6"
 #endif
 
 #define MyAppName "LeftHandDevice"
