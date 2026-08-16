@@ -1,6 +1,6 @@
 ﻿/*
  * LeftHandDevice.ino
- * v2.0.3
+ * v2.0.5
  *
  * Raspberry Pi Pico 2 W 用 左手デバイスファームウェア
  * 短押し・長押し（Thunder_Sensor 準拠）・同時押し・ダブルクリック・EEPROM 可変パターン
@@ -48,14 +48,13 @@ const int PIN_LED_MODE = 10;
 //   GP26 … エンコーダ B
 //   GND  … エンコーダ C（共通）
 // 内部プルアップ使用。3.3V はエンコーダへ接続しないこと。
+// 1クリック = 音量 volLimit%。
+// 停止は A/B とも HIGH(11)。00 を通って 11 に戻ったときだけ 1 段（方向は戻り際の 01/10）。
 // 回転方向が逆のときは ENC_INVERT を -1 に変更
 // A/B が逆に付いている場合は PIN_ENC_A と PIN_ENC_B を入れ替える
 const int PIN_ENC_A = 27;
 const int PIN_ENC_B = 26;
-const int ENC_STEPS_PER_DETENT = 4;
 const int ENC_INVERT = 1;
-const unsigned long ENC_MIN_STEP_MS = 30;
-const unsigned long ENC_DETENT_LOCKOUT_MS = 45;
 const unsigned long HID_PULSE_GAP_MS = 8;
 const int PIN_BTN[5] = {17, 18, 19, 20, 21};
 const int PIN_BTN_LED[5] = {11, 12, 13, 14, 15};
@@ -148,26 +147,15 @@ const unsigned long DOUBLE_CLICK_WINDOW = 400;
 const unsigned long SIMUL_WINDOW = 50;
 
 static bool pcVolumeMode = false;
-static int16_t encoderAccum = 0;
-static int16_t encoderDetentBase = 0;
-static uint8_t encLastQuadrature = 0;
-static unsigned long encLastStepMs = 0;
-static unsigned long encDetentLockoutUntilMs = 0;
+static volatile int16_t encPendingClicks = 0;
+static volatile int16_t encClickTotal = 0;
+static volatile uint8_t encLastAb = 3;
+static volatile bool encSawBothLow = false;
+static volatile uint8_t encLastSide = 0;
 
 static uint8_t hidVolKey = 0;
 static uint8_t hidVolPulsesLeft = 0;
 static unsigned long hidVolNextPulseMs = 0;
-
-static const int8_t ENC_TABLE[] = {
-   0, -1,  1,  0,
-   1,  0,  0, -1,
-  -1,  0,  0,  1,
-   0,  1, -1,  0
-};
-
-static uint8_t readEncoderState() {
-  return ((uint8_t)digitalRead(PIN_ENC_A) << 1) | (uint8_t)digitalRead(PIN_ENC_B);
-}
 
 static uint8_t volumeHidPulses() {
   uint8_t pct = config.volLimit;
@@ -206,43 +194,59 @@ static void applyVolumeStep(int direction) {
   queueHidVolumeStep(direction);
 }
 
-static void processEncoderVolume(unsigned long now) {
-  if (now < encDetentLockoutUntilMs) return;
-  if (now - encLastStepMs < ENC_MIN_STEP_MS) return;
-
-  if (encoderAccum - encoderDetentBase >= ENC_STEPS_PER_DETENT) {
-    applyVolumeStep(ENC_INVERT);
-    encoderDetentBase = encoderAccum;
-    encLastStepMs = now;
-    encDetentLockoutUntilMs = now + ENC_DETENT_LOCKOUT_MS;
-  } else if (encoderDetentBase - encoderAccum >= ENC_STEPS_PER_DETENT) {
-    applyVolumeStep(-ENC_INVERT);
-    encoderDetentBase = encoderAccum;
-    encLastStepMs = now;
-    encDetentLockoutUntilMs = now + ENC_DETENT_LOCKOUT_MS;
-  }
+static uint8_t readEncoderAb() {
+  return (uint8_t)(((digitalRead(PIN_ENC_A) == HIGH) ? 2 : 0) | ((digitalRead(PIN_ENC_B) == HIGH) ? 1 : 0));
 }
 
-static void pollEncoder(unsigned long now) {
-  uint8_t state = readEncoderState();
-  if (state != encLastQuadrature) {
-    uint8_t index = (encLastQuadrature << 2) | state;
-    int8_t delta = ENC_TABLE[index & 0x0F];
-    if (delta != 0) {
-      encoderAccum += (int16_t)(delta * ENC_INVERT);
-    }
-    encLastQuadrature = state;
-  }
+static void encoderIsr() {
+  uint8_t ab = readEncoderAb();
+  if (ab == encLastAb) return;
+  encLastAb = ab;
 
-  processEncoderVolume(now);
+  if (ab == 0) {
+    encSawBothLow = true;
+    return;
+  }
+  if (ab == 1 || ab == 2) {
+    encLastSide = ab;
+    return;
+  }
+  if (ab != 3 || !encSawBothLow) return;
+
+  encSawBothLow = false;
+  int8_t dir = (encLastSide == 2) ? (int8_t)ENC_INVERT : (int8_t)(-ENC_INVERT);
+  encPendingClicks += dir;
+  encClickTotal += dir;
+}
+
+static void processEncoderClicks() {
+  if (hidVolPulsesLeft > 0) return;
+
+  noInterrupts();
+  int16_t pending = encPendingClicks;
+  if (pending == 0) {
+    interrupts();
+    return;
+  }
+  if (pending > 0) {
+    encPendingClicks = (int16_t)(pending - 1);
+    interrupts();
+    applyVolumeStep(1);
+  } else {
+    encPendingClicks = (int16_t)(pending + 1);
+    interrupts();
+    applyVolumeStep(-1);
+  }
 }
 
 static void resetEncoderState() {
-  encoderAccum = 0;
-  encoderDetentBase = 0;
-  encLastQuadrature = readEncoderState();
-  encLastStepMs = 0;
-  encDetentLockoutUntilMs = 0;
+  noInterrupts();
+  encPendingClicks = 0;
+  encClickTotal = 0;
+  encLastAb = readEncoderAb();
+  encSawBothLow = false;
+  encLastSide = 0;
+  interrupts();
   hidVolPulsesLeft = 0;
 }
 
@@ -793,7 +797,7 @@ void handleSerialCommand(char* cmdLine) {
   }
   if (strncmp(cmdLine, "GET_ADC", 7) == 0) {
     Serial.print("ADC:");
-    Serial.println(encoderDetentBase);
+    Serial.println(encClickTotal);
     return;
   }
   if (strncmp(cmdLine, "SET_POT_CONFIG:", 15) == 0) {
@@ -890,6 +894,8 @@ void setup() {
 
   playLedWave();
   resetEncoderState();
+  attachInterrupt(digitalPinToInterrupt(PIN_ENC_A), encoderIsr, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(PIN_ENC_B), encoderIsr, CHANGE);
 }
 
 char serialBuffer[128];
@@ -926,7 +932,7 @@ void loop() {
   lastModeBtnReading = modeBtnReading;
 
   processHidVolumeQueue(currentTime);
-  pollEncoder(currentTime);
+  processEncoderClicks();
 
   // Thunder_Sensor 準拠: 50ms デバウンス、押下時刻記録
   for (int i = 0; i < 5; i++) {
