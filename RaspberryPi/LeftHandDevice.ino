@@ -1,17 +1,15 @@
 ﻿/*
  * LeftHandDevice.ino
- * v2.0.5
+ * v2.1.0
  *
  * Raspberry Pi Pico 2 W 用 左手デバイスファームウェア
- * 短押し・長押し（Thunder_Sensor 準拠）・同時押し・ダブルクリック・EEPROM 可変パターン
+ * 短押し・長押し（Thunder_Sensor 準拠）・ダブルクリック・EEPROM 可変パターン
  */
 
 #include <Keyboard.h>
 #include <EEPROM.h>
 #include <string.h>
 #include <MouseAbsolute.h>
-#include <USB.h>
-#include "class/hid/hid_device.h"
 
 #ifndef KEY_KP_1
 #define KEY_KP_1 0xE1
@@ -25,15 +23,28 @@
 #define KEY_KP_9 0xE9
 #define KEY_KP_0 0xEA
 #endif
+#ifndef KEY_KP_DOT
+#define KEY_KP_DOT 0xEB
+#endif
+#ifndef KEY_KP_ENTER
+#define KEY_KP_ENTER 0xE0
+#endif
 
 #ifndef KEY_HANKAKU_ZENKAKU
 #define KEY_HANKAKU_ZENKAKU (136 + 0x35)
 #endif
-
-static const uint8_t DESC_HID_SYSTEM_CONTROL[] = {
-  TUD_HID_REPORT_DESC_SYSTEM_CONTROL(HID_REPORT_ID(1))
-};
-static uint8_t hidSystemLocalId = 0;
+#ifndef KEY_PRINT_SCREEN
+#define KEY_PRINT_SCREEN 0xCE
+#endif
+#ifndef KEY_SCROLL_LOCK
+#define KEY_SCROLL_LOCK 0xCF
+#endif
+#ifndef KEY_PAUSE
+#define KEY_PAUSE 0xD0
+#endif
+#ifndef KEY_MENU
+#define KEY_MENU 0xED
+#endif
 
 #define EEPROM_SIZE 4096
 #define CONFIG_MAGIC 0x1A2B3E06
@@ -99,9 +110,9 @@ struct MacroStep {
 };
 
 struct PatternConfig {
-  uint8_t triggerType; // 0=短押し, 1=長押し, 2=同時押し, 3=ダブルクリック, 4=ボリューム
+  uint8_t triggerType; // 0=短押し, 1=長押し, 2=未使用(旧同時押し), 3=ダブルクリック, 4=ボリューム
   uint8_t param1;      // Btn 1..5 / Pot: 1=有効
-  uint8_t param2;      // 同時押しのボタン2 / 他は未使用
+  uint8_t param2;      // 未使用（旧同時押しのボタン2）
   uint8_t stepCount;
   uint16_t repeatInterval;
   MacroStep steps[10];
@@ -144,7 +155,6 @@ const unsigned long MODE_BTN_DEBOUNCE = 50;
 const unsigned long DEBOUNCE_DELAY = 50;
 const unsigned long LONG_PRESS_DURATION_MS = 1000;
 const unsigned long DOUBLE_CLICK_WINDOW = 400;
-const unsigned long SIMUL_WINDOW = 50;
 
 static bool pcVolumeMode = false;
 static volatile int16_t encPendingClicks = 0;
@@ -494,6 +504,65 @@ bool saveConfig() {
   return packConfigToEeprom();
 }
 
+static uint8_t lookupNamedKey(const char* s) {
+  if (s == NULL || s[0] == '\0' || strcmp(s, "NONE") == 0) return 0;
+  if (strcmp(s, "Enter") == 0) return KEY_RETURN;
+  if (strcmp(s, "Esc") == 0) return KEY_ESC;
+  if (strcmp(s, "Space") == 0) return ' ';
+  if (strcmp(s, "Tab") == 0) return KEY_TAB;
+  if (strcmp(s, "Backspace") == 0) return KEY_BACKSPACE;
+  if (strcmp(s, "Delete") == 0) return KEY_DELETE;
+  if (strcmp(s, "Insert") == 0) return KEY_INSERT;
+  if (strcmp(s, "Home") == 0) return KEY_HOME;
+  if (strcmp(s, "End") == 0) return KEY_END;
+  if (strcmp(s, "PageUp") == 0) return KEY_PAGE_UP;
+  if (strcmp(s, "PageDown") == 0) return KEY_PAGE_DOWN;
+  if (strcmp(s, "Left") == 0) return KEY_LEFT_ARROW;
+  if (strcmp(s, "Right") == 0) return KEY_RIGHT_ARROW;
+  if (strcmp(s, "Up") == 0) return KEY_UP_ARROW;
+  if (strcmp(s, "Down") == 0) return KEY_DOWN_ARROW;
+  if (strcmp(s, "CapsLock") == 0) return KEY_CAPS_LOCK;
+  if (strcmp(s, "PrintScreen") == 0) return KEY_PRINT_SCREEN;
+  if (strcmp(s, "ScrollLock") == 0) return KEY_SCROLL_LOCK;
+  if (strcmp(s, "Pause") == 0) return KEY_PAUSE;
+  if (strcmp(s, "Menu") == 0) return KEY_MENU;
+  if (strcmp(s, "Win") == 0) return KEY_LEFT_GUI;
+  if (strcmp(s, "Ctrl") == 0) return KEY_LEFT_CTRL;
+  if (strcmp(s, "Shift") == 0) return KEY_LEFT_SHIFT;
+  if (strcmp(s, "Alt") == 0) return KEY_LEFT_ALT;
+  if (strcmp(s, "NumPad0") == 0 || strcmp(s, "NumberPad0") == 0) return KEY_KP_0;
+  if (strcmp(s, "NumPad1") == 0 || strcmp(s, "NumberPad1") == 0) return KEY_KP_1;
+  if (strcmp(s, "NumPad2") == 0 || strcmp(s, "NumberPad2") == 0) return KEY_KP_2;
+  if (strcmp(s, "NumPad3") == 0 || strcmp(s, "NumberPad3") == 0) return KEY_KP_3;
+  if (strcmp(s, "NumPad4") == 0 || strcmp(s, "NumberPad4") == 0) return KEY_KP_4;
+  if (strcmp(s, "NumPad5") == 0 || strcmp(s, "NumberPad5") == 0) return KEY_KP_5;
+  if (strcmp(s, "NumPad6") == 0 || strcmp(s, "NumberPad6") == 0) return KEY_KP_6;
+  if (strcmp(s, "NumPad7") == 0 || strcmp(s, "NumberPad7") == 0) return KEY_KP_7;
+  if (strcmp(s, "NumPad8") == 0 || strcmp(s, "NumberPad8") == 0) return KEY_KP_8;
+  if (strcmp(s, "NumPad9") == 0 || strcmp(s, "NumberPad9") == 0) return KEY_KP_9;
+  if (strcmp(s, "NumPadDot") == 0 || strcmp(s, "NumberPadDecimal") == 0) return KEY_KP_DOT;
+  if (strcmp(s, "NumPadAdd") == 0 || strcmp(s, "NumberPadAdd") == 0) return KEY_KP_PLUS;
+  if (strcmp(s, "NumPadSubtract") == 0 || strcmp(s, "NumberPadSubtract") == 0) return KEY_KP_MINUS;
+  if (strcmp(s, "NumPadMultiply") == 0 || strcmp(s, "NumberPadMultiply") == 0) return KEY_KP_ASTERISK;
+  if (strcmp(s, "NumPadDivide") == 0 || strcmp(s, "NumberPadDivide") == 0) return KEY_KP_SLASH;
+  if (strcmp(s, "NumPadEnter") == 0 || strcmp(s, "NumberPadEnter") == 0) return KEY_KP_ENTER;
+  if (strcmp(s, "HankakuZenkaku") == 0 || strcmp(s, "Kanji") == 0) return KEY_HANKAKU_ZENKAKU;
+  if (strcmp(s, "F1") == 0) return KEY_F1;
+  if (strcmp(s, "F2") == 0) return KEY_F2;
+  if (strcmp(s, "F3") == 0) return KEY_F3;
+  if (strcmp(s, "F4") == 0) return KEY_F4;
+  if (strcmp(s, "F5") == 0) return KEY_F5;
+  if (strcmp(s, "F6") == 0) return KEY_F6;
+  if (strcmp(s, "F7") == 0) return KEY_F7;
+  if (strcmp(s, "F8") == 0) return KEY_F8;
+  if (strcmp(s, "F9") == 0) return KEY_F9;
+  if (strcmp(s, "F10") == 0) return KEY_F10;
+  if (strcmp(s, "F11") == 0) return KEY_F11;
+  if (strcmp(s, "F12") == 0) return KEY_F12;
+  if (s[1] == '\0') return (uint8_t)s[0];
+  return 0;
+}
+
 static void executeWinR(const char* cmd) {
   Keyboard.press(KEY_LEFT_GUI);
   Keyboard.press('r');
@@ -507,50 +576,33 @@ static void executeWinR(const char* cmd) {
   Keyboard.releaseAll();
 }
 
-static void beginSystemControlHid() {
-  USB.disconnect();
-  hidSystemLocalId = USB.registerHIDDevice(
-      DESC_HID_SYSTEM_CONTROL, sizeof(DESC_HID_SYSTEM_CONTROL), 12, 0);
-  USB.connect();
+static void tapHidKey(uint8_t k) {
+  Keyboard.press(k);
+  delay(50);
+  Keyboard.release(k);
 }
 
-static void sendSystemControl(uint8_t value) {
-  if (hidSystemLocalId == 0) return;
-  uint8_t rid = USB.findHIDReportID(hidSystemLocalId);
-  uint8_t report = value;
-  CoreMutex m(&USB.mutex);
-  tud_task();
-  if (USB.HIDReady()) {
-    tud_hid_report(rid, &report, sizeof(report));
-  }
-  tud_task();
+// 日本語 Windows の Win+X クイックリンク。シャットダウンと再起動は最後のキーだけ違う。
+static void executeWinXPower(char lastKey) {
+  Keyboard.press(KEY_LEFT_GUI);
+  Keyboard.press('x');
+  delay(50);
+  Keyboard.releaseAll();
+  delay(400);
+  tapHidKey('u');
+  delay(200);
+  tapHidKey((uint8_t)lastKey);
 }
 
 static void executePowerHid(uint8_t kind) {
-  uint16_t consumer = 0;
-  uint8_t sys = 0;
-  if (kind == POWER_SHUTDOWN) {
-    consumer = KEY_POWER;
-    sys = 1;
-  } else if (kind == POWER_REBOOT) {
-    consumer = KEY_RESET;
-  } else if (kind == POWER_SLEEP) {
-    consumer = KEY_SLEEP;
-    sys = 2;
-  } else {
-    return;
-  }
-
-  if (consumer != 0) {
-    Keyboard.consumerPress(consumer);
+  if (kind == POWER_SLEEP) {
+    Keyboard.consumerPress(KEY_SLEEP);
     delay(50);
     Keyboard.consumerRelease();
+    return;
   }
-  if (sys != 0) {
-    sendSystemControl(sys);
-    delay(50);
-    sendSystemControl(0);
-  }
+  if (kind == POWER_SHUTDOWN) executeWinXPower('u');
+  else if (kind == POWER_REBOOT) executeWinXPower('r');
 }
 
 static bool patternContainsPower(int patIndex) {
@@ -590,6 +642,7 @@ void executePattern(int patIndex) {
       if (mods & 1) Keyboard.press(KEY_LEFT_CTRL);
       if (mods & 2) Keyboard.press(KEY_LEFT_SHIFT);
       if (mods & 4) Keyboard.press(KEY_LEFT_ALT);
+      if (mods & 8) Keyboard.press(KEY_LEFT_GUI);
 
       char k = step->payload.keyData.key;
       if (k != 0) Keyboard.press(k);
@@ -719,42 +772,10 @@ void handleSerialCommand(char* cmdLine) {
         if (strstr(dataStr, "Ctrl")) mods |= 1;
         if (strstr(dataStr, "Shift")) mods |= 2;
         if (strstr(dataStr, "Alt")) mods |= 4;
+        if (strstr(dataStr, "Win")) mods |= 8;
         dataStr = plus + 1;
       }
-      if (strcmp(dataStr, "Enter") == 0) step->payload.keyData.key = KEY_RETURN;
-      else if (strcmp(dataStr, "Esc") == 0) step->payload.keyData.key = KEY_ESC;
-      else if (strcmp(dataStr, "Space") == 0) step->payload.keyData.key = ' ';
-      else if (strcmp(dataStr, "NumPad0") == 0 || strcmp(dataStr, "NumberPad0") == 0) step->payload.keyData.key = KEY_KP_0;
-      else if (strcmp(dataStr, "NumPad1") == 0 || strcmp(dataStr, "NumberPad1") == 0) step->payload.keyData.key = KEY_KP_1;
-      else if (strcmp(dataStr, "NumPad2") == 0 || strcmp(dataStr, "NumberPad2") == 0) step->payload.keyData.key = KEY_KP_2;
-      else if (strcmp(dataStr, "NumPad3") == 0 || strcmp(dataStr, "NumberPad3") == 0) step->payload.keyData.key = KEY_KP_3;
-      else if (strcmp(dataStr, "NumPad4") == 0 || strcmp(dataStr, "NumberPad4") == 0) step->payload.keyData.key = KEY_KP_4;
-      else if (strcmp(dataStr, "NumPad5") == 0 || strcmp(dataStr, "NumberPad5") == 0) step->payload.keyData.key = KEY_KP_5;
-      else if (strcmp(dataStr, "NumPad6") == 0 || strcmp(dataStr, "NumberPad6") == 0) step->payload.keyData.key = KEY_KP_6;
-      else if (strcmp(dataStr, "NumPad7") == 0 || strcmp(dataStr, "NumberPad7") == 0) step->payload.keyData.key = KEY_KP_7;
-      else if (strcmp(dataStr, "NumPad8") == 0 || strcmp(dataStr, "NumberPad8") == 0) step->payload.keyData.key = KEY_KP_8;
-      else if (strcmp(dataStr, "NumPad9") == 0 || strcmp(dataStr, "NumberPad9") == 0) step->payload.keyData.key = KEY_KP_9;
-      else if (strcmp(dataStr, "NumPadDot") == 0 || strcmp(dataStr, "NumberPadDecimal") == 0) step->payload.keyData.key = KEY_KP_DOT;
-      else if (strcmp(dataStr, "NumPadAdd") == 0 || strcmp(dataStr, "NumberPadAdd") == 0) step->payload.keyData.key = KEY_KP_PLUS;
-      else if (strcmp(dataStr, "NumPadSubtract") == 0 || strcmp(dataStr, "NumberPadSubtract") == 0) step->payload.keyData.key = KEY_KP_MINUS;
-      else if (strcmp(dataStr, "NumPadMultiply") == 0 || strcmp(dataStr, "NumberPadMultiply") == 0) step->payload.keyData.key = KEY_KP_ASTERISK;
-      else if (strcmp(dataStr, "NumPadDivide") == 0 || strcmp(dataStr, "NumberPadDivide") == 0) step->payload.keyData.key = KEY_KP_SLASH;
-      else if (strcmp(dataStr, "NumPadEnter") == 0 || strcmp(dataStr, "NumberPadEnter") == 0) step->payload.keyData.key = KEY_KP_ENTER;
-      else if (strcmp(dataStr, "HankakuZenkaku") == 0 || strcmp(dataStr, "Kanji") == 0) step->payload.keyData.key = KEY_HANKAKU_ZENKAKU;
-      else if (strcmp(dataStr, "F1") == 0) step->payload.keyData.key = KEY_F1;
-      else if (strcmp(dataStr, "F2") == 0) step->payload.keyData.key = KEY_F2;
-      else if (strcmp(dataStr, "F3") == 0) step->payload.keyData.key = KEY_F3;
-      else if (strcmp(dataStr, "F4") == 0) step->payload.keyData.key = KEY_F4;
-      else if (strcmp(dataStr, "F5") == 0) step->payload.keyData.key = KEY_F5;
-      else if (strcmp(dataStr, "F6") == 0) step->payload.keyData.key = KEY_F6;
-      else if (strcmp(dataStr, "F7") == 0) step->payload.keyData.key = KEY_F7;
-      else if (strcmp(dataStr, "F8") == 0) step->payload.keyData.key = KEY_F8;
-      else if (strcmp(dataStr, "F9") == 0) step->payload.keyData.key = KEY_F9;
-      else if (strcmp(dataStr, "F10") == 0) step->payload.keyData.key = KEY_F10;
-      else if (strcmp(dataStr, "F11") == 0) step->payload.keyData.key = KEY_F11;
-      else if (strcmp(dataStr, "F12") == 0) step->payload.keyData.key = KEY_F12;
-      else if (strcmp(dataStr, "NONE") == 0) step->payload.keyData.key = 0;
-      else if (dataStr[0] != '\0') step->payload.keyData.key = dataStr[0];
+      step->payload.keyData.key = (char)lookupNamedKey(dataStr);
       step->payload.keyData.modifiers = mods;
     }
     else if (strcmp(typeStr, "MOUSE") == 0) {
@@ -858,7 +879,6 @@ void setup() {
   Serial.begin(115200);
   Keyboard.begin();
   MouseAbsolute.begin();
-  beginSystemControlHid();
   EEPROM.begin(EEPROM_SIZE);
   loadConfig();
 
@@ -994,34 +1014,6 @@ void loop() {
   }
 
   if (config.patternCount == 0) goto skipTrigger;
-
-  // 同時押し (Type 2)
-  for (int i = 0; i < config.patternCount; i++) {
-    PatternConfig* pat = &config.patterns[i];
-    if (pat->stepCount == 0 || pat->triggerType != 2) continue;
-
-    int btnIdx1 = pat->param1 - 1;
-    int btnIdx2 = pat->param2 - 1;
-    if (btnIdx1 < 0 || btnIdx1 > 4 || btnIdx2 < 0 || btnIdx2 > 4 || btnIdx1 == btnIdx2) continue;
-
-    if (pBtns[btnIdx1].isPressed && pBtns[btnIdx2].isPressed) {
-      unsigned long tDiff = (pBtns[btnIdx1].lastToggleTime > pBtns[btnIdx2].lastToggleTime)
-        ? (pBtns[btnIdx1].lastToggleTime - pBtns[btnIdx2].lastToggleTime)
-        : (pBtns[btnIdx2].lastToggleTime - pBtns[btnIdx1].lastToggleTime);
-
-      if (!pBtns[btnIdx1].isDownReported && !pBtns[btnIdx2].isDownReported && tDiff <= SIMUL_WINDOW) {
-        pBtns[btnIdx1].isDownReported = true;
-        pBtns[btnIdx2].isDownReported = true;
-        pBtns[btnIdx1].isActiveSimul = true;
-        pBtns[btnIdx2].isActiveSimul = true;
-        pBtns[btnIdx1].longPressTriggered = true;
-        pBtns[btnIdx2].longPressTriggered = true;
-        pBtns[btnIdx1].waitingSecondClick = false;
-        pBtns[btnIdx2].waitingSecondClick = false;
-        firePatternWithFeedback(i, btnIdx1, btnIdx2, true);
-      }
-    }
-  }
 
   // 長押し (Type 1): 押下中 1000ms で発火
   for (int i = 0; i < 5; i++) {
