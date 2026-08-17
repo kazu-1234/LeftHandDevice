@@ -371,6 +371,8 @@ namespace LeftHandDevice
 
                 PatternListHelper.MigrateVolumePatterns(_patterns);
                 PatternListHelper.NormalizeKeyDisplayNames(_patterns);
+                if (PatternListHelper.MigrateSimulToLongPress(_patterns))
+                    SavePatterns();
 
                 // 初回起動時など空の場合、不足分を補う
                 if (!File.Exists(_patternsFilePath) && _patterns.Count < 5)
@@ -470,7 +472,7 @@ namespace LeftHandDevice
 
             int tType = PatternListHelper.TriggerLong;
             int param1 = 1;
-            int param2 = 2;
+            int param2 = 0;
             bool foundVacant = false;
 
             for (int i = 1; i <= _activeButtonCount; i++)
@@ -498,42 +500,16 @@ namespace LeftHandDevice
                     {
                         TriggerType = PatternListHelper.TriggerDouble,
                         TriggerParam1 = i,
-                        TriggerParam2 = 2
+                        TriggerParam2 = 0
                     };
                     if (!CheckDuplicate(temp))
                     {
                         tType = PatternListHelper.TriggerDouble;
                         param1 = i;
-                        param2 = 2;
+                        param2 = 0;
                         foundVacant = true;
                         break;
                     }
-                }
-            }
-
-            if (!foundVacant)
-            {
-                for (int i = 1; i <= _activeButtonCount; i++)
-                {
-                    for (int j = 1; j <= _activeButtonCount; j++)
-                    {
-                        if (i == j) continue;
-                        var temp = new PatternMacroConfig
-                        {
-                            TriggerType = PatternListHelper.TriggerSimul,
-                            TriggerParam1 = i,
-                            TriggerParam2 = j
-                        };
-                        if (!CheckDuplicate(temp))
-                        {
-                            tType = PatternListHelper.TriggerSimul;
-                            param1 = i;
-                            param2 = j;
-                            foundVacant = true;
-                            break;
-                        }
-                    }
-                    if (foundVacant) break;
                 }
             }
 

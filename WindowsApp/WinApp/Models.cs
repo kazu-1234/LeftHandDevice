@@ -14,11 +14,11 @@ namespace LeftHandDevice
     public class PatternMacroConfig
     {
         public string Name { get; set; } = "";
-        /// <summary>0=短押し, 1=長押し, 2=同時押し, 3=ダブルクリック, 4=ボリューム</summary>
+        /// <summary>0=短押し, 1=長押し, 2=未使用(旧同時押し), 3=ダブルクリック, 4=ボリューム</summary>
         public int TriggerType { get; set; } = 0;
         /// <summary>対象ボタン (1〜5)。ボリューム時はエンコーダ番号。</summary>
         public int TriggerParam1 { get; set; } = 1;
-        /// <summary>同時押しのボタン2(1〜5)</summary>
+        /// <summary>未使用（旧同時押しのボタン2）</summary>
         public int TriggerParam2 { get; set; } = 2;
         /// <summary>連続間隔 (ms)</summary>
         public int RepeatInterval { get; set; } = 200;

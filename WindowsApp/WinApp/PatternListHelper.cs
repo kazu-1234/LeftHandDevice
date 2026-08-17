@@ -1,5 +1,5 @@
 // PatternListHelper.cs
-// v2.2.4
+// v2.3.0
 using System.Collections.Generic;
 using System.Linq;
 
@@ -66,6 +66,73 @@ namespace LeftHandDevice
             return data;
         }
 
+        public static string FormatKeyChord(bool ctrl, bool shift, bool alt, bool win, string keyToken)
+        {
+            string s = "";
+            if (ctrl) s += "Ctrl+";
+            if (shift) s += "Shift+";
+            if (alt) s += "Alt+";
+            if (win) s += "Win+";
+            return s + keyToken;
+        }
+
+        /// <summary>修飾キーは null。ファームの lookupNamedKey と同じトークン。</summary>
+        public static string? VirtualKeyToToken(int vk, uint scan, bool extended)
+        {
+            if (vk == 0x11 || vk == 0xA2 || vk == 0xA3) return null; // Ctrl
+            if (vk == 0x10 || vk == 0xA0 || vk == 0xA1) return null; // Shift
+            if (vk == 0x12 || vk == 0xA4 || vk == 0xA5) return null; // Alt
+            if (vk == 0x5B || vk == 0x5C) return null; // Win
+
+            if (vk >= 0x60 && vk <= 0x69) return "NumPad" + (vk - 0x60);
+            if (vk == 0x6E) return "NumPadDot";
+            if (vk == 0x6B) return "NumPadAdd";
+            if (vk == 0x6D) return "NumPadSubtract";
+            if (vk == 0x6A) return "NumPadMultiply";
+            if (vk == 0x6F) return "NumPadDivide";
+            if (vk == 0x0D && extended) return "NumPadEnter";
+            if (vk == 0xF3 || vk == 0xF4 || scan == 0x29) return KeyHankakuZenkakuDisplay;
+            if (vk >= 0x41 && vk <= 0x5A) return ((char)('a' + (vk - 0x41))).ToString();
+            if (vk >= 0x30 && vk <= 0x39) return ((char)('0' + (vk - 0x30))).ToString();
+            if (vk >= 0x70 && vk <= 0x7B) return "F" + (vk - 0x6F);
+            return vk switch
+            {
+                0x0D => "Enter",
+                0x1B => "Esc",
+                0x20 => "Space",
+                0x09 => "Tab",
+                0x08 => "Backspace",
+                0x2E => "Delete",
+                0x2D => "Insert",
+                0x24 => "Home",
+                0x23 => "End",
+                0x21 => "PageUp",
+                0x22 => "PageDown",
+                0x25 => "Left",
+                0x27 => "Right",
+                0x26 => "Up",
+                0x28 => "Down",
+                0x14 => "CapsLock",
+                0x2C => "PrintScreen",
+                0x91 => "ScrollLock",
+                0x13 => "Pause",
+                0x5D => "Menu",
+                0xBA => ";",
+                0xBB => "=",
+                0xBC => ",",
+                0xBD => "-",
+                0xBE => ".",
+                0xBF => "/",
+                0xC0 => "`",
+                0xDB => "[",
+                0xDC => "\\",
+                0xDD => "]",
+                0xDE => "'",
+                0xE2 => "\\",
+                _ => null
+            };
+        }
+
         /// <summary>
         /// 旧トリガー番号 (0単/1同時/2複数/3音量) を新番号へ変換。
         /// 既に type 4 がある場合は新スキーマとみなして何もしない。
@@ -95,6 +162,33 @@ namespace LeftHandDevice
                     p.TriggerType = TriggerSimul;
                     changed = true;
                 }
+            }
+            return changed;
+        }
+
+        /// <summary>同時押し (type 2) を長押しへ寄せる。長押しが既にあればその追加パターンを捨てる。</summary>
+        public static bool MigrateSimulToLongPress(List<PatternMacroConfig> patterns)
+        {
+            bool changed = false;
+            var simul = patterns.Where(p => p.TriggerType == TriggerSimul).ToList();
+            foreach (var p in simul)
+            {
+                bool longExists = patterns.Any(o =>
+                    o != p
+                    && o.TriggerType == TriggerLong
+                    && o.TriggerParam1 == p.TriggerParam1);
+                if (longExists)
+                {
+                    patterns.Remove(p);
+                    changed = true;
+                    continue;
+                }
+
+                p.TriggerType = TriggerLong;
+                p.TriggerParam2 = 0;
+                if (string.IsNullOrWhiteSpace(p.Name) || p.Name.Contains("とボタン"))
+                    p.Name = $"ボタン{p.TriggerParam1} 長押し";
+                changed = true;
             }
             return changed;
         }
