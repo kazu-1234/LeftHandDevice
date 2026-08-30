@@ -1,6 +1,6 @@
 ﻿/*
  * LeftHandDevice.ino
- * v2.1.0
+ * v2.1.1
  *
  * Raspberry Pi Pico 2 W 用 左手デバイスファームウェア
  * 短押し・長押し（Thunder_Sensor 準拠）・ダブルクリック・EEPROM 可変パターン
@@ -582,7 +582,7 @@ static void tapHidKey(uint8_t k) {
   Keyboard.release(k);
 }
 
-// 日本語 Windows の Win+X クイックリンク。シャットダウンと再起動は最後のキーだけ違う。
+// 日本語 Windows の Win+X クイックリンク。シャットダウン・再起動・スリープは最後のキーだけ違う。
 static void executeWinXPower(char lastKey) {
   Keyboard.press(KEY_LEFT_GUI);
   Keyboard.press('x');
@@ -595,14 +595,9 @@ static void executeWinXPower(char lastKey) {
 }
 
 static void executePowerHid(uint8_t kind) {
-  if (kind == POWER_SLEEP) {
-    Keyboard.consumerPress(KEY_SLEEP);
-    delay(50);
-    Keyboard.consumerRelease();
-    return;
-  }
   if (kind == POWER_SHUTDOWN) executeWinXPower('u');
   else if (kind == POWER_REBOOT) executeWinXPower('r');
+  else if (kind == POWER_SLEEP) executeWinXPower('s');
 }
 
 static bool patternContainsPower(int patIndex) {
