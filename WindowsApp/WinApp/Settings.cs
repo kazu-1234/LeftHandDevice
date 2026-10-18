@@ -1,13 +1,12 @@
-// v2.0.0
+// v2.4.0
 using System;
 using System.IO;
-using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using WinUiShared;
 
 namespace LeftHandDevice
 {
-    public class Settings : IUpdateSettings
+    public class Settings : IAppHostSettings
     {
         /// <summary>デフォルトはシステム連動。</summary>
         public AppThemePreference ThemePreference { get; set; } = AppThemePreference.System;
@@ -30,11 +29,12 @@ namespace LeftHandDevice
         /// <summary>最後に更新確認した UTC 時刻。未確認は null。</summary>
         public DateTime? LastUpdateCheckUtc { get; set; }
 
+        // ウィンドウ型なのでトレイ・自動起動は使わない。明示的な実装にして JSON には出さない（既存の settings.json と同じ形を保つ）
+        bool IAppHostSettings.HideTrayIcon => false;
+        bool IAppHostSettings.AutoStart => false;
+
         private static string SettingsFilePath =>
-            Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "LeftHandDevice",
-                "settings.json");
+            Path.Combine(AppSetup.Profile.AppDataDirectory, "settings.json");
 
         /// <summary>旧 WPF 版の exe 隣 app_settings.json（テーマ移行用）。</summary>
         private static string LegacyAppSettingsPath
@@ -49,22 +49,12 @@ namespace LeftHandDevice
 
         public static Settings Load()
         {
-            try
+            // 読み込みは共通処理（壊れていれば 1 つ前の保存版 .bak で救済。どちらも無ければ null）
+            var settings = JsonSettingsFile.Load<Settings>(SettingsFilePath);
+            if (settings != null)
             {
-                if (File.Exists(SettingsFilePath))
-                {
-                    string json = File.ReadAllText(SettingsFilePath);
-                    var settings = JsonConvert.DeserializeObject<Settings>(json);
-                    if (settings != null)
-                    {
-                        settings.TryMigrateLastUpdateCheckFromLegacy();
-                        return settings;
-                    }
-                }
-            }
-            catch
-            {
-                // 破損時はデフォルト
+                settings.TryMigrateLastUpdateCheckFromLegacy();
+                return settings;
             }
 
             var defaults = new Settings();
@@ -121,21 +111,7 @@ namespace LeftHandDevice
             }
         }
 
-        public void Save()
-        {
-            try
-            {
-                string? dir = Path.GetDirectoryName(SettingsFilePath);
-                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
-                    Directory.CreateDirectory(dir);
-
-                string json = JsonConvert.SerializeObject(this, Formatting.Indented);
-                File.WriteAllText(SettingsFilePath, json);
-            }
-            catch
-            {
-                // 保存失敗は無視
-            }
-        }
+        /// <summary>保存（一時ファイル → 差し替えで、途中で落ちても壊れない）。失敗は無視する。</summary>
+        public void Save() => JsonSettingsFile.Save(SettingsFilePath, this);
     }
 }

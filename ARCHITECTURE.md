@@ -3,6 +3,11 @@
 このドキュメントは、BlueShift / SmartPowerManager で確立した WinUI 3（Windows App SDK, unpackaged）アプリのアーキテクチャを整理したものです。
 このテンプレート（`WinUiAppTemplate`）はこのアーキテクチャに従って実装されています。**新しい C# WinUI 3 アプリを作る際は、このテンプレートをコピーし、本ドキュメントのルールを維持したまま拡張してください。**
 
+> **v2.4.0 以降（共通基盤へ移行済み）**: 二重起動・更新確認・窓位置・設定保存・プロセス寿命の共通処理は
+> `WinUiAppTemplate/Shared/Hosting`（`AppRuntimeBase` / `SingleInstance` / `AppUpdate` / `WindowPlacementHelper` / `JsonSettingsFile` / `AppBootstrap`）が正本で、
+> 最新の説明は `WinUiAppTemplate/ARCHITECTURE.md`。本文中の `SingleInstanceManager` / `UpdateChecker` / `UpdateInstallerService` / `WindowPlacementHelper.cs` は共通基盤の同名機能に読み替える。
+> LeftHandDevice の型は `WindowsApp/WinApp/AppSetup.cs` の `AppProfile`（**ウィンドウ型**: トレイ・自動起動・復帰監視なし、× でプロセス終了）。
+
 ## 1. 全体像（プロセス寿命とウィンドウ寿命の分離）
 
 最も重要な原則は「**プロセスの寿命**」と「**MainWindow の寿命**」を分離することです。

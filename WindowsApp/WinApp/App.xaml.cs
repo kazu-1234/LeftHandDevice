@@ -1,8 +1,8 @@
-// v2.2.2
-using Microsoft.UI.Dispatching;
+// v2.4.0
 using Microsoft.UI.Xaml;
 using System;
 using System.Diagnostics;
+using WinUiShared;
 
 namespace LeftHandDevice
 {
@@ -37,15 +37,12 @@ namespace LeftHandDevice
             }
             catch { }
 
-            UpdateChecker.LatestReleaseApiUrl =
-                "https://api.github.com/repos/kazu-1234/LeftHandDevice/releases/latest";
-
             var settings = Settings.Load();
 
-            bool launchInBackground = HasCommandLineArg("--background");
+            bool launchInBackground = AppBootstrap.HasCommandLineArg(AppBootstrap.BackgroundArg);
             bool requestInteractiveShow = !launchInBackground;
 
-            if (!SingleInstanceManager.TryBecomePrimaryInstance(requestInteractiveShow))
+            if (!SingleInstance.TryBecomePrimaryInstance(requestInteractiveShow))
             {
                 try
                 {
@@ -58,8 +55,7 @@ namespace LeftHandDevice
                 return;
             }
 
-            var dq = DispatcherQueue.GetForCurrentThread();
-            _runtime = new AppRuntime(this, settings, dq);
+            _runtime = new AppRuntime(this, settings);
             try
             {
                 System.IO.File.AppendAllText(
@@ -75,17 +71,6 @@ namespace LeftHandDevice
                     $"[{DateTime.Now:HH:mm:ss.fff}] OnLaunched end{Environment.NewLine}");
             }
             catch { }
-        }
-
-        private static bool HasCommandLineArg(string arg)
-        {
-            foreach (string item in Environment.GetCommandLineArgs())
-            {
-                if (string.Equals(item, arg, StringComparison.OrdinalIgnoreCase))
-                    return true;
-            }
-
-            return false;
         }
     }
 }

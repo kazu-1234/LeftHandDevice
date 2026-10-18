@@ -11,7 +11,7 @@ using WinUiShared;
 
 namespace LeftHandDevice
 {
-    public sealed partial class MainWindow : Window
+    public sealed partial class MainWindow : Window, IAppMainWindow
     {
         private const int DefaultClientWidth = 960;
         private const int DefaultClientHeight = 680;
@@ -63,7 +63,7 @@ namespace LeftHandDevice
 
         public void NavigateToPageTag(string tag) => NavigateToPage(tag, force: false, suppressTransition: true);
 
-        internal void SaveWindowBoundsFromRuntime() => SaveWindowBounds();
+        public void SaveWindowBoundsFromRuntime() => SaveWindowBounds();
 
         private static string GetDefaultPageTag() => "Home";
 
@@ -150,7 +150,7 @@ namespace LeftHandDevice
             }
             catch { }
 
-            // 窓のクローズは続行。プロセス終了は Closed → ExitApplication(closeWindow:false)
+            // 窓のクローズは続行。プロセス終了は Closed 後に AppRuntimeBase が ExitApplication("window-close") で行う
             args.Cancel = false;
         }
 
