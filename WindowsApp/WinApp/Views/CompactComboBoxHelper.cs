@@ -1,4 +1,4 @@
-// v2.2.2
+// v2.3.2
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -21,6 +21,10 @@ internal static class CompactComboBoxHelper
     private static readonly Dictionary<ComboBox, IReadOnlyList<string>> SharedLabelBoxes = [];
     private static readonly Dictionary<string, double> SharedWidthCache = [];
     private static readonly HashSet<ComboBox> Applying = [];
+
+    // 閉じているときの実幅（選択文言追従の ComboBox 用）。ドロップダウンを開くと選択文字が
+    // ポップアップ側へ移って自動幅の ComboBox が縮み、ポップアップ位置がずれるため、開いている間だけこの幅で固定する。
+    private static readonly Dictionary<ComboBox, double> ClosedWidths = [];
 
     public static readonly string[] StepTypeLabels =
     [
@@ -56,6 +60,8 @@ internal static class CompactComboBoxHelper
         box.SizeChanged += OnFitSizeChanged;
         box.SelectionChanged += OnFitSelectionChanged;
         box.ActualThemeChanged += OnFitActualThemeChanged;
+        box.DropDownOpened += OnFitDropDownOpened;
+        box.DropDownClosed += OnFitDropDownClosed;
         if (box.IsLoaded)
             FitWidthToSelectedText(box);
     }
@@ -126,7 +132,25 @@ internal static class CompactComboBoxHelper
     private static void OnFitSizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (sender is ComboBox box)
+        {
+            // 開いている間の縮んだ幅は記録しない（閉じた状態の幅だけを固定用に覚える）
+            if (!box.IsDropDownOpen)
+                ClosedWidths[box] = e.NewSize.Width;
             ApplyCompactInner(box);
+        }
+    }
+
+    private static void OnFitDropDownOpened(object? sender, object e)
+    {
+        if (sender is ComboBox box && ClosedWidths.TryGetValue(box, out double width) && width > 0)
+            box.Width = width;
+    }
+
+    private static void OnFitDropDownClosed(object? sender, object e)
+    {
+        // 閉じたら固定を解除し、新しい選択文字の自然な幅に戻す
+        if (sender is ComboBox box)
+            FitWidthToSelectedText(box);
     }
 
     private static void OnFitSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -271,17 +295,19 @@ internal static class CompactComboBoxHelper
 
     private static void FitWidthToSelectedText(ComboBox box)
     {
-        string text = GetItemDisplayText(box.SelectedItem);
-        if (string.IsNullOrEmpty(text))
+        // 開いている間は幅固定中。選択変更はここで処理せず、DropDownClosed で合わせ直す
+        if (box.IsDropDownOpen)
             return;
 
-        double newWidth = ComputeLockedWidth(MeasureTextWidth(box, text));
-        if (double.IsNaN(box.Width) || Math.Abs(box.Width - newWidth) > 0.5)
-            box.Width = newWidth;
-
+        // 幅は固定しない（Width を解除 = 自動）。ApplyCompactInner で内容列を Auto にしているため、
+        // ComboBox は「選択中テキスト + 左右余白 + 矢印列」の自然な幅になる。
+        // ツリー外の TextBlock で文字幅を測って Width を固定すると、
+        // テーマ切替後の実寸とずれて「システムの設定に従う」が見切れることがあった。
+        box.ClearValue(FrameworkElement.WidthProperty);
         box.MinWidth = 0;
         box.ClearValue(FrameworkElement.MaxWidthProperty);
         ApplyCompactInner(box);
+        box.InvalidateMeasure();
     }
 
     private static void LockLongestItemOuterWidth(ComboBox box)

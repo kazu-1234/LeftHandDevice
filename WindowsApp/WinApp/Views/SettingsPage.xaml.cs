@@ -2,6 +2,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
+using WinUiShared;
 
 namespace LeftHandDevice.Views
 {
@@ -62,11 +63,16 @@ namespace LeftHandDevice.Views
             if (ThemeComboBox.SelectedIndex < 0)
                 return;
 
-            var preference = (AppThemePreference)ThemeComboBox.SelectedIndex;
+            var preference = ThemeComboBox.SelectedIndex switch
+            {
+                1 => AppThemePreference.Light,
+                2 => AppThemePreference.Dark,
+                _ => AppThemePreference.System
+            };
             if (preference == _state.Settings.ThemePreference)
                 return;
 
-            ThemeService.SetPreference(preference, save: false);
+            ThemeService.SetPreference(preference);
             _state.Settings.ThemePreference = preference;
             _state.Settings.Save();
             CompactComboBoxHelper.RefreshFitToSelectedText(ThemeComboBox);
