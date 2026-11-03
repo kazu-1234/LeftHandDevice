@@ -212,7 +212,7 @@ namespace LeftHandDevice
                     return;
 
                 // PageScrollHost 経由なら専用 API を使う
-                if (FindAncestorPageScrollHost(container) is Views.PageScrollHost host)
+                if (FindAncestorPageScrollHost(container) is WinUiShared.PageScrollHost host)
                 {
                     host.EnsureVerticalScrollEnabled();
                     return;
@@ -406,12 +406,12 @@ namespace LeftHandDevice
             return null;
         }
 
-        private static Views.PageScrollHost? FindAncestorPageScrollHost(DependencyObject start)
+        private static WinUiShared.PageScrollHost? FindAncestorPageScrollHost(DependencyObject start)
         {
             DependencyObject? current = VisualTreeHelper.GetParent(start);
             while (current != null)
             {
-                if (current is Views.PageScrollHost host)
+                if (current is WinUiShared.PageScrollHost host)
                     return host;
                 current = VisualTreeHelper.GetParent(current);
             }

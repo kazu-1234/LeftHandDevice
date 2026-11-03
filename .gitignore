@@ -36,3 +36,6 @@ build_log.txt
 dist/
 WindowsApp_wpf_backup_v1.18/
 LeftHandDeviceApp_backup/
+
+# 内部の版の記録（push しない）
+version_history.txt

@@ -1,157 +1,95 @@
-using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media.Animation;
-using Microsoft.UI.Xaml.Navigation;
 using System;
-using System.IO;
-using System.Linq;
 using LeftHandDevice.Views;
 using WinUiShared;
 
 namespace LeftHandDevice
 {
+    /// <summary>
+    /// メインウィンドウ。テーマ・タイトルバー・窓の位置の保存と復元・左ナビのページ移動・閉じる処理は
+    /// 共通部の MainWindowShell が行う。このファイルには、このアプリ固有の値（サイズ・ページ表）と、
+    /// タイトルの音量表示・連続実行の警告・閉じる前の後始末だけを書く。
+    /// </summary>
     public sealed partial class MainWindow : Window, IAppMainWindow
     {
+        // 保存値が無いときの窓の大きさ（物理ピクセル）と最小サイズ（DIP）
         private const int DefaultClientWidth = 960;
         private const int DefaultClientHeight = 680;
         private const double MinimumWindowWidth = 870;
         private const double MinimumWindowHeight = 600;
 
-        private readonly AppRuntime _runtime;
         private readonly AppState _appState;
-        private bool _windowBoundsReady;
-        private string _currentPageTag = "Home";
-        private TitleBarThemeHelper? _titleBarThemeHelper;
-        private string _baseTitle = "LeftHandDevice";
+        private readonly MainWindowShell _shell;
+        private readonly string _baseTitle;
 
         public MainWindow(AppRuntime runtime)
         {
-            _runtime = runtime;
             _appState = runtime.AppState;
 
             InitializeComponent();
-            _baseTitle = Strings.Get("AppName");
-            Title = _baseTitle;
-            AppTitleBar.Title = _baseTitle;
-            ApplyWindowIcon();
 
-            ThemeService.AttachRoot(RootGrid);
-            _titleBarThemeHelper = new TitleBarThemeHelper(this, RootGrid, AppTitleBar);
+            _shell = new MainWindowShell(this, new MainWindowShellOptions
+            {
+                RootElement = RootGrid,
+                TitleBar = AppTitleBar,
+                NavView = NavView,
+                ContentFrame = ContentFrame,
+                PlacementSettings = runtime.Settings,
+                DefaultWidth = DefaultClientWidth,
+                DefaultHeight = DefaultClientHeight,
+                MinimumWidth = MinimumWindowWidth,
+                MinimumHeight = MinimumWindowHeight,
+                DefaultPageTag = "Home",
+                ResolvePageType = ResolvePageType,
+                NavigationParameter = () => runtime.AppState,
+                OnBeforeClose = OnBeforeClose
+            });
 
-            AppWindow.Closing += AppWindow_Closing;
-            AppWindow.Changed += AppWindow_Changed;
-            ContentFrame.NavigationFailed += ContentFrame_NavigationFailed;
+            // 音量のヒントを付ける前のタイトル（Shell がアプリ名を入れたあとの値）
+            _baseTitle = Title;
 
             _appState.Device.VolumeHintChanged += OnVolumeHintChanged;
             _appState.Device.ContinuousWarningRequested += OnContinuousWarning;
-
-            ConfigureMinimumWindowSize();
             Activated += MainWindow_Activated;
         }
 
-        public void PrepareAndActivate(string? initialPageTag = null)
+        public void PrepareAndActivate(string? initialPageTag = null) => _shell.PrepareAndActivate(initialPageTag);
+
+        public void NavigateToPageTag(string tag) => _shell.NavigateToPageTag(tag);
+
+        public void SaveWindowBoundsFromRuntime() => _shell.SaveWindowBounds();
+
+        /// <summary>左ナビのタグ → ページの型（知らないタグはホーム）。ページを足したらここと XAML の項目を足す。</summary>
+        private static Type ResolvePageType(string tag) => tag switch
         {
-            string tag = string.IsNullOrEmpty(initialPageTag) ? GetDefaultPageTag() : initialPageTag;
-            NavigateToPage(tag, force: true, suppressTransition: true);
-            RestoreWindowBounds();
-            _windowBoundsReady = true;
+            "Info" => typeof(InfoPage),
+            "Settings" => typeof(SettingsPage),
+            _ => typeof(HomePage)
+        };
 
-            AppWindow.IsShownInSwitchers = true;
-            Activate();
-        }
-
-        public void NavigateToPageTag(string tag) => NavigateToPage(tag, force: false, suppressTransition: true);
-
-        public void SaveWindowBoundsFromRuntime() => SaveWindowBounds();
-
-        private static string GetDefaultPageTag() => "Home";
-
-        private void ApplyWindowIcon()
+        /// <summary>
+        /// 閉じる直前（位置保存のあと）の後始末。以後の位置保存を止め（閉じる途中の位置変更で上書きしないように）、
+        /// デバイスの通知の購読とページ内のフックを外す（終了時に固まらないように）。
+        /// </summary>
+        private void OnBeforeClose()
         {
-            string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
-            if (!File.Exists(iconPath))
-                return;
-
-            try { AppWindow.SetIcon(iconPath); }
-            catch { }
-        }
-
-        private void ContentFrame_NavigationFailed(object sender, NavigationFailedEventArgs e)
-        {
-            Title = $"{Strings.Get("AppName")} - {e.Exception?.Message}";
-        }
-
-        private void ConfigureMinimumWindowSize()
-        {
-            if (AppWindow.Presenter is not OverlappedPresenter presenter)
-                return;
-
-            presenter.IsResizable = true;
-            double scaleFactor = RootGrid.XamlRoot?.RasterizationScale ?? 1.0;
-            presenter.PreferredMinimumWidth = (int)(MinimumWindowWidth * scaleFactor);
-            presenter.PreferredMinimumHeight = (int)(MinimumWindowHeight * scaleFactor);
-            presenter.PreferredMaximumWidth = 10000;
-            presenter.PreferredMaximumHeight = 10000;
-        }
-
-        private void AppWindow_Changed(AppWindow sender, AppWindowChangedEventArgs args)
-        {
-            if (_runtime.IsExitingProcess || !_windowBoundsReady)
-                return;
-
-            if (args.DidSizeChange || args.DidPositionChange)
-                SaveWindowBounds();
-        }
-
-        private void SaveWindowBounds()
-        {
-            if (!_windowBoundsReady)
-                return;
-
-            WindowPlacementHelper.Save(this, _runtime.Settings);
-        }
-
-        private void RestoreWindowBounds()
-        {
-            WindowPlacementHelper.Restore(this, _runtime.Settings, DefaultClientWidth, DefaultClientHeight);
-        }
-
-        private void AppWindow_Closing(AppWindow sender, AppWindowClosingEventArgs args)
-        {
-            // 既に Exit 進行中なら追加処理しない（二重 Close 経路の干渉を防ぐ）
-            if (_runtime.IsExitingProcess)
-            {
-                args.Cancel = false;
-                return;
-            }
-
-            // 閉じる直前の位置を保存してからレース防止フラグを落とす
-            SaveWindowBounds();
-            _windowBoundsReady = false;
-
-            try { _runtime.OnMainWindowClosing(this); } catch { }
+            _shell.StopSavingWindowBounds();
 
             try
             {
-                AppWindow.Closing -= AppWindow_Closing;
-                AppWindow.Changed -= AppWindow_Changed;
                 _appState.Device.VolumeHintChanged -= OnVolumeHintChanged;
                 _appState.Device.ContinuousWarningRequested -= OnContinuousWarning;
                 Activated -= MainWindow_Activated;
             }
             catch { }
 
-            // ページ内フック等を先に外す（終了フリーズ防止）
             try
             {
                 if (ContentFrame.Content is HomePage home)
                     home.PrepareForClose();
             }
             catch { }
-
-            // 窓のクローズは続行。プロセス終了は Closed 後に AppRuntimeBase が ExitApplication("window-close") で行う
-            args.Cancel = false;
         }
 
         private void MainWindow_Activated(object sender, WindowActivatedEventArgs args)
@@ -171,58 +109,7 @@ namespace LeftHandDevice
             // HomePage 側でオーバーレイ表示するため、ナビ状態を維持しつつイベントは Device から配信済み
         }
 
-        private void NavView_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
-        {
-            if (args.InvokedItemContainer is NavigationViewItem item && item.Tag is string tag)
-                NavigateToPage(tag);
-        }
-
-        private void NavigateToPage(string tag, bool force = false, bool suppressTransition = false)
-        {
-            if (!force && _currentPageTag == tag && ContentFrame.CurrentSourcePageType != null)
-            {
-                UpdateNavSelection(tag);
-                return;
-            }
-
-            _currentPageTag = tag;
-            Type pageType = tag switch
-            {
-                "Info" => typeof(InfoPage),
-                "Settings" => typeof(SettingsPage),
-                _ => typeof(HomePage)
-            };
-
-            if (force || ContentFrame.CurrentSourcePageType != pageType)
-            {
-                if (suppressTransition)
-                    ContentFrame.Navigate(pageType, _appState, new SuppressNavigationTransitionInfo());
-                else
-                    ContentFrame.Navigate(pageType, _appState);
-            }
-
-            UpdateNavSelection(tag);
-        }
-
-        private void UpdateNavSelection(string tag)
-        {
-            NavigationViewItem? match = null;
-            foreach (var item in NavView.MenuItems.OfType<NavigationViewItem>())
-            {
-                if (item.Tag as string == tag)
-                    match = item;
-            }
-
-            foreach (var item in NavView.FooterMenuItems.OfType<NavigationViewItem>())
-            {
-                if (item.Tag as string == tag)
-                    match = item;
-            }
-
-            if (match != null)
-                NavView.SelectedItem = match;
-            else if (NavItemHome != null)
-                NavView.SelectedItem = NavItemHome;
-        }
+        private void NavView_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args) =>
+            _shell.OnNavItemInvoked(sender, args);
     }
 }

@@ -1,4 +1,4 @@
-// v2.2.2
+// v2.5.0
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
@@ -10,11 +10,22 @@ namespace LeftHandDevice.Views
     {
         private AppState? _state;
         private bool _isInitializing;
+        // テーマ選択の初期化と保存は共通部品（選択中の文言に合わせた幅も共通部品が付ける）
+        private readonly ThemeComboBoxBinder _theme;
 
         public SettingsPage()
         {
             InitializeComponent();
-            CompactComboBoxHelper.AttachFitToSelectedText(ThemeComboBox);
+            _theme = new ThemeComboBoxBinder(
+                ThemeComboBox,
+                get: () => _state?.Settings.ThemePreference ?? AppThemePreference.System,
+                set: value => { if (_state != null) _state.Settings.ThemePreference = value; },
+                save: () =>
+                {
+                    _state?.Settings.Save();
+                    // 選んだ文言の長さに合わせて幅を取り直す（以前と同じ）
+                    CompactComboBoxHelper.RefreshFitToSelectedText(ThemeComboBox);
+                });
             CompactComboBoxHelper.AttachFitToSelectedText(ActiveButtonCombo);
         }
 
@@ -27,11 +38,7 @@ namespace LeftHandDevice.Views
 
             _isInitializing = true;
 
-            ThemeComboBox.Items.Clear();
-            ThemeComboBox.Items.Add(Strings.Get("Settings_Theme_System"));
-            ThemeComboBox.Items.Add(Strings.Get("Settings_Theme_Light"));
-            ThemeComboBox.Items.Add(Strings.Get("Settings_Theme_Dark"));
-            ThemeComboBox.SelectedIndex = (int)_state.Settings.ThemePreference;
+            _theme.Load();
 
             int count = _state.Device.ActiveButtonCount;
             foreach (ComboBoxItem item in ActiveButtonCombo.Items)
@@ -53,29 +60,6 @@ namespace LeftHandDevice.Views
                 CompactComboBoxHelper.RefreshFitToSelectedText(ThemeComboBox);
                 CompactComboBoxHelper.RefreshFitToSelectedText(ActiveButtonCombo);
             });
-        }
-
-        private void ThemeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (_isInitializing || _state == null)
-                return;
-
-            if (ThemeComboBox.SelectedIndex < 0)
-                return;
-
-            var preference = ThemeComboBox.SelectedIndex switch
-            {
-                1 => AppThemePreference.Light,
-                2 => AppThemePreference.Dark,
-                _ => AppThemePreference.System
-            };
-            if (preference == _state.Settings.ThemePreference)
-                return;
-
-            ThemeService.SetPreference(preference);
-            _state.Settings.ThemePreference = preference;
-            _state.Settings.Save();
-            CompactComboBoxHelper.RefreshFitToSelectedText(ThemeComboBox);
         }
 
         private void ActiveButtonCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)

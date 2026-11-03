@@ -3,10 +3,10 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
-    xmlns:views="using:LeftHandDevice.Views"
+    xmlns:shared="using:WinUiShared"
     HorizontalAlignment="Stretch"
     VerticalAlignment="Stretch">
-    <views:PageScrollHost>
+    <shared:PageScrollHost>
         <Grid x:Name="ContentArea"
               HorizontalAlignment="Stretch"
               VerticalAlignment="Top">
@@ -24,8 +24,7 @@
                     </controls:SettingsCard.Header>
                     <ComboBox x:Name="ThemeComboBox"
                               Style="{StaticResource CompactComboBoxThemeStyle}"
-                              HorizontalAlignment="Right"
-                              SelectionChanged="ThemeComboBox_SelectionChanged" />
+                              HorizontalAlignment="Right" />
                 </controls:SettingsCard>
 
                 <TextBlock x:Uid="Settings_SectionDevice" Style="{StaticResource SettingsSectionHeaderStyle}" />
@@ -61,5 +60,5 @@
                 </controls:SettingsCard>
             </StackPanel>
         </Grid>
-    </views:PageScrollHost>
+    </shared:PageScrollHost>
 </Page>

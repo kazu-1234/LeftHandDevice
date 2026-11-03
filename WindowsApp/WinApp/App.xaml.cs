@@ -1,7 +1,7 @@
-// v2.4.3
+// v2.5.0
+
 using Microsoft.UI.Xaml;
 using System;
-using System.Diagnostics;
 using WinUiShared;
 
 namespace LeftHandDevice
@@ -17,60 +17,25 @@ namespace LeftHandDevice
         public App()
         {
             InitializeComponent();
-            // DeviceService 等のプロセス寿命管理のため明示終了まで落とさない
+            // × で MainWindow を破棄してもプロセスは継続する（トレイ常駐 / 明示 Exit まで終了しない）。
+            // ウィンドウ型でも同じ設定にし、終了は AppRuntimeBase.ExitApplication の 1 経路に揃える
             DispatcherShutdownMode = DispatcherShutdownMode.OnExplicitShutdown;
-            UnhandledException += App_UnhandledException;
-        }
-
-        private void App_UnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)
-        {
-            Debug.WriteLine(e.Exception);
+            UnhandledException += (_, e) => AppBootstrap.HandleUnhandledException(e);
+            // UI スレッド以外の例外と、待たれずに失敗した Task の例外も lifetime.log に残す
+            AppBootstrap.InstallGlobalExceptionLogging();
         }
 
         protected override void OnLaunched(LaunchActivatedEventArgs args)
         {
-            try
-            {
-                System.IO.File.AppendAllText(
-                    System.IO.Path.Combine(AppContext.BaseDirectory, "startup.log"),
-                    $"[{DateTime.Now:HH:mm:ss.fff}] OnLaunched begin{Environment.NewLine}");
-            }
-            catch { }
-
             var settings = Settings.Load();
 
-            bool launchInBackground = AppBootstrap.HasCommandLineArg(AppBootstrap.BackgroundArg);
-            bool requestInteractiveShow = !launchInBackground;
-
-            if (!SingleInstance.TryBecomePrimaryInstance(requestInteractiveShow))
-            {
-                try
-                {
-                    System.IO.File.AppendAllText(
-                        System.IO.Path.Combine(AppContext.BaseDirectory, "startup.log"),
-                        $"[{DateTime.Now:HH:mm:ss.fff}] secondary instance -> Exit{Environment.NewLine}");
-                }
-                catch { }
-                Exit();
+            // 単一インスタンス・自動起動の移行と同期は共通処理。二重起動なら null（既存の窓に表示を頼んで終了済み）
+            PrimaryLaunch? launch = AppBootstrap.BeginPrimaryLaunch(this, settings);
+            if (launch == null)
                 return;
-            }
 
             _runtime = new AppRuntime(this, settings);
-            try
-            {
-                System.IO.File.AppendAllText(
-                    System.IO.Path.Combine(AppContext.BaseDirectory, "startup.log"),
-                    $"[{DateTime.Now:HH:mm:ss.fff}] runtime.Start{Environment.NewLine}");
-            }
-            catch { }
-            _runtime.Start(launchInBackground, requestInteractiveShow);
-            try
-            {
-                System.IO.File.AppendAllText(
-                    System.IO.Path.Combine(AppContext.BaseDirectory, "startup.log"),
-                    $"[{DateTime.Now:HH:mm:ss.fff}] OnLaunched end{Environment.NewLine}");
-            }
-            catch { }
+            _runtime.Start(launch.LaunchInBackground, launch.RequestInteractiveShow);
         }
     }
 }

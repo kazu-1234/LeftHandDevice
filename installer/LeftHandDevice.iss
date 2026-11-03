@@ -2,7 +2,10 @@
 ; Usage: scripts\build-installer.ps1
 
 #ifndef MyAppVersion
-  #define MyAppVersion "2.4.3"
+; 版は csproj の <Version> だけが正本。scripts\build-installer.ps1 が ISCC に /DMyAppVersion=版 で渡す
+#ifndef MyAppVersion
+  #error MyAppVersion がありません。scripts\build-installer.ps1 から作成してください。
+#endif
 #endif
 
 #define MyAppName "LeftHandDevice"
@@ -10,9 +13,20 @@
 #define MyAppURL "https://github.com/kazu-1234/LeftHandDevice"
 #define MyAppExeName "LeftHandDevice.exe"
 #define PublishDir "..\dist\folder"
+#define MyAppId "{{C4A91E2B-6D38-4F5A-9B07-1E8C2A5D7F90}"
+
+; 複製したのに AppId を変えていないときはビルドを止める
+#define TemplateAppId "{{A31CAAA6-8EA8-458F-8348-A91324E0EEC1}"
+#define LegacyTemplateAppId "{{B1E2D3C4-5A67-4890-B1C2-D3E4F5A60789}"
+#if MyAppName != "WinUiAppTemplate" && MyAppId == TemplateAppId
+  #error MyAppId がテンプレートのままです。新しい GUID に変更してください。
+#endif
+#if MyAppName != "SunriseWatcher" && MyAppId == LegacyTemplateAppId
+  #error MyAppId が旧テンプレートの値（SunriseWatcher が使用中）です。新しい GUID に変更してください。
+#endif
 
 [Setup]
-AppId={{C4A91E2B-6D38-4F5A-9B07-1E8C2A5D7F90}
+AppId={#MyAppId}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
@@ -63,6 +77,8 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}
 [UninstallDelete]
 ; アプリ本体と exe 隣の設定ファイルを削除（アップグレード時は走らない）
 Type: filesandordirs; Name: "{app}"
+; 設定（settings.json・lifetime.log など）もアンインストール時に削除する（アップグレード時は走らない）
+Type: filesandordirs; Name: "{userappdata}\{#MyAppName}"
 
 [Code]
 procedure TerminateApp;

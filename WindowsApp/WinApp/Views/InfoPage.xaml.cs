@@ -1,117 +1,37 @@
-// v2.0.13
-using System;
-using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
-using Windows.System;
 using WinUiShared;
 
 namespace LeftHandDevice.Views
 {
+    /// <summary>
+    /// 情報ページ。「更新の確認」欄の処理は共通部の UpdateInfoController が行う（XAML の部品を渡すだけ）。
+    /// </summary>
     public sealed partial class InfoPage : Page
     {
-        private AppState? _state;
-        private UpdateCheckResult? _lastResult;
-        private bool _isInitializing;
+        private readonly UpdateInfoController _update;
 
         public InfoPage()
         {
             InitializeComponent();
+            _update = new UpdateInfoController(new UpdateInfoControls
+            {
+                VersionText = VersionText,
+                LastUpdateCheckText = LastUpdateCheckText,
+                CheckUpdateButton = CheckUpdateButton,
+                UpdateInfoBar = UpdateInfoBar,
+                // このアプリの XAML は自動確認のカードに名前が無い（カード全体のクリックで切り替える動作も無かった）ので渡さない
+                AutoUpdateToggle = AutoUpdateToggle,
+                InstallUpdateCard = InstallUpdateCard,
+                InstallStatusText = InstallStatusText,
+                InstallUpdateButton = InstallUpdateButton
+            });
         }
 
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
-            _state = e.Parameter as AppState;
-            _isInitializing = true;
-
-            VersionText.Text = Strings.Format("Version_Format", AppUpdate.CurrentVersion);
-            RefreshLastUpdateCheckText();
-            AutoUpdateToggle.IsOn = _state?.Settings.AutoCheckUpdateOnStartup ?? true;
-
-            _isInitializing = false;
-        }
-
-        private void RefreshLastUpdateCheckText()
-        {
-            LastUpdateCheckText.Text = AppUpdate.FormatLastUpdateCheckDisplay(
-                _state?.Settings.LastUpdateCheckUtc);
-        }
-
-        private async void CheckUpdateButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (_state == null)
-                return;
-
-            CheckUpdateButton.IsEnabled = false;
-            UpdateInfoBar.IsOpen = false;
-            InstallUpdateCard.Visibility = Visibility.Collapsed;
-            _lastResult = null;
-
-            UpdateCheckResult result = await AppUpdate.CheckAndRecordAsync(_state.Settings);
-            _lastResult = result;
-            RefreshLastUpdateCheckText();
-
-            InfoUpdateUi.ApplyManualCheckResult(
-                result,
-                UpdateInfoBar,
-                InstallUpdateCard,
-                InstallStatusText,
-                InstallUpdateButton,
-                (key, args) => Strings.Format(key, args));
-
-            CheckUpdateButton.IsEnabled = true;
-
-            if (result.Status == UpdateCheckStatus.UpdateAvailable
-                && (string.IsNullOrWhiteSpace(result.DownloadUrl) || string.IsNullOrWhiteSpace(result.AssetFileName))
-                && !string.IsNullOrWhiteSpace(result.ReleasePageUrl))
-            {
-                var dialog = new ContentDialog
-                {
-                    Title = Strings.Get("Update_AvailableTitle"),
-                    Content = result.Message,
-                    PrimaryButtonText = Strings.Get("Update_OpenRelease"),
-                    CloseButtonText = Strings.Get("Common_Cancel"),
-                    DefaultButton = ContentDialogButton.Primary,
-                    XamlRoot = XamlRoot
-                };
-
-                if (await dialog.ShowAsync() == ContentDialogResult.Primary)
-                    await Launcher.LaunchUriAsync(new Uri(result.ReleasePageUrl));
-            }
-        }
-
-        private void AutoUpdateToggle_Toggled(object sender, RoutedEventArgs e)
-        {
-            if (_isInitializing || _state == null)
-                return;
-
-            _state.Settings.AutoCheckUpdateOnStartup = AutoUpdateToggle.IsOn;
-            _state.Settings.Save();
-        }
-
-        private async void InstallUpdateButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (_lastResult?.DownloadUrl == null || _lastResult.AssetFileName == null)
-                return;
-
-            InstallUpdateButton.IsEnabled = false;
-            InstallStatusText.Text = Strings.Get("Update_Preparing");
-
-            try
-            {
-                var progress = new Progress<string>(msg => InstallStatusText.Text = msg);
-                string message = await AppUpdate.DownloadAndInstallAsync(
-                    _lastResult.DownloadUrl,
-                    _lastResult.AssetFileName,
-                    progress);
-                InstallStatusText.Text = message;
-            }
-            catch (Exception ex)
-            {
-                InstallStatusText.Text = Strings.Format("Update_Failed", ex.Message);
-                InstallUpdateButton.IsEnabled = true;
-            }
+            _update.Bind((e.Parameter as AppState)?.Settings);
         }
     }
 }

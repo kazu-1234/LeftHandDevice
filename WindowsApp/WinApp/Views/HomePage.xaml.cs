@@ -12,11 +12,28 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
+using WinUiShared;
 
 namespace LeftHandDevice.Views
 {
     public sealed partial class HomePage : Page
     {
+        /// <summary>
+        /// ステップの種類の ComboBox に出す文言（全行で同じ幅にそろえるため、一番長いものに合わせる）。
+        /// 以前は Views\CompactComboBoxHelper に置いていた（共通部の CompactComboBoxHelper に移したので、こちらへ移す）。
+        /// </summary>
+        private static readonly string[] StepTypeLabels =
+        [
+            "キーボード",
+            "マウス座標",
+            "アプリ起動",
+            "待機",
+            "無効",
+            "シャットダウン",
+            "再起動",
+            "スリープ"
+        ];
+
         private AppState? _state;
         private DeviceService? Device => _state?.Device;
 
@@ -948,7 +965,7 @@ namespace LeftHandDevice.Views
             SetComboByTag(typeCombo, step.Type);
             if (typeCombo.SelectedIndex < 0)
                 typeCombo.SelectedIndex = 0;
-            CompactComboBoxHelper.AttachFixedToSharedLabels(typeCombo, CompactComboBoxHelper.StepTypeLabels);
+            CompactComboBoxHelper.AttachFixedToSharedLabels(typeCombo, StepTypeLabels);
             if (!double.IsNaN(typeCombo.Width) && typeCombo.Width > 0)
                 stepGrid.ColumnDefinitions[2].Width = new GridLength(typeCombo.Width + typeCombo.Margin.Right);
             Grid.SetColumn(typeCombo, 2);
