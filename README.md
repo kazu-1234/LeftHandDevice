@@ -1,90 +1,119 @@
 # LeftHandDevice
 
-Raspberry Pi Pico 2 W (RP2350) をベースに開発した左手デバイス向けの設定用 Windows アプリケーション（WinUI 3 / Windows App SDK）です。
+<img src="docs/images/device.jpg" alt="LeftHandDevice 本体" width="640" />
 
-ファームウェアは本リポジトリの `RaspberryPi/` にもあり、作業用の別コピーは次の場所です。
+左手側に置いて使う、ボタン 6 個とつまみ 1 個の小さな入力デバイスです。
+中身は Raspberry Pi Pico 2 W で、PC からは USB キーボード・マウスとして見えます。
+各ボタンに「キーを押す」「決まった位置をクリックする」「アプリを開く」といった操作を並べて登録しておくと、ボタンひとつでその一連の操作を実行できます。
 
-- **ファームウェア（リポジトリ）**: `RaspberryPi/LeftHandDevice.ino`
-- **ファームウェア（作業用）**: `C:\Users\kazuh\Documents\Arduino\LeftHandDevice`
+基板の設計、ファームウェア（Arduino）、設定用の Windows アプリ（WinUI 3）までを一通り自作しています。
 
-PC 側のアプリケーションから複雑なマクロパターンを構築し、シリアル通信経由でマイコン本体の EEPROM に直接記憶させるアーキテクチャを採用しています。これにより、専用アプリがバックグラウンドで起動していなくてもどの PC でも同一の動作を行えます。
+## できること
 
-## ギャラリー
+- 5 つのボタンそれぞれに、単押し・長押し・ダブルクリックで別々の操作を割り当てられます（1 ボタンにつき最大 3 種類）
+- 1 つの操作は最大 10 ステップまでつなげられます。たとえば「アプリを開く → 1 秒待つ → 決まった場所をクリック → Enter」のような流れを 1 回の押下で実行できます
+- 右端のつまみ（ロータリーエンコーダ）で PC の音量を上げ下げできます。1 クリックあたりの変化量は 2〜10% から選べます
+- 左端のボタンで「連続モード」に切り替わり（青い LED が点灯）、押したボタンの操作を指定した間隔で繰り返します。動いている間はそのボタンの緑 LED が点きっぱなしになり、もう一度押すと止まります
 
-### PC アプリケーション
+ステップに使える動作は次のとおりです。
 
-マクロ設定のメイン画面。ドラッグ＆ドロップによるステップの順番入れ替えに対応。
+| 種類 | 内容 |
+|---|---|
+| キーボード | 1 つのキー、または Ctrl / Shift / Alt / Win との組み合わせ |
+| マウス座標 | 画面上の指定した座標を左クリック |
+| アプリ起動 | 「ファイル名を指定して実行」（Win+R）経由でアプリやコマンドを起動 |
+| 待機 | 指定したミリ秒だけ待つ |
+| シャットダウン / 再起動 / スリープ | Win+X メニュー経由で実行（日本語版 Windows 向け） |
 
-マウス動作の一括キャプチャ機能。画面上で実際にクリックした座標を自動で取得し、マクロとして記録する。
+## このデバイスのよいところ
 
-レジストリを走査し、インストール済みアプリケーション（.exe）を一覧表示。任意のアプリ起動マクロの登録を簡略化。
+### 設定はデバイス本体に保存される
 
-システム設定画面
-<img src="https://github.com/user-attachments/assets/738ec8f7-f14e-4db6-aab9-8d08c0f81a96" alt="soft" width="1000" />
+設定アプリで作った内容は、シリアル通信で Pico の不揮発メモリ（EEPROM 領域）に書き込まれます。
+実際に押したときの動作はすべてデバイス側で処理しているので、設定が終わればアプリは閉じてしまって構いません。
+常駐アプリも専用ドライバも要らないので、別の PC に挿してもそのまま同じように動きます。
 
-### ハードウェア（デバイス本体）
+### 設定アプリで細かく組める
 
-Raspberry Pi Pico 2 W を組み込んだデバイス本体。
+キー入力は、入力欄を選んだ状態で実際にそのキー（Ctrl+Shift+S など）を押せば登録されます。
+クリック位置も、「マウス一括登録」を使って画面上の押したい場所を順にクリックしていき、最後に Esc を押せば、その数だけステップとして記録されます。
+アプリ起動のステップでは、PC にインストールされているアプリの一覧から選べるので、実行ファイルのパスを調べる必要がありません。
+ステップの順番はドラッグで入れ替えられます。
 
-各ボタンを押したときに LED によって状態を判別
-<img src="https://github.com/user-attachments/assets/c0cc62f8-bf68-4903-8992-a4d63e140cd0" alt="hard" width="500" />
+### 状態が手元の LED で分かる
 
-## 主な機能
+各ボタンの上に LED があり、押した操作が受け付けられると短く光ります。
+連続モード中かどうか、どのボタンが繰り返し中かも LED を見ればすぐ分かるので、画面を見なくても状態を確認できます。
 
-- **Pico 連携**: シリアル通信でマクロパターンを送信し、デバイスの EEPROM に同期
-- **マウス一括登録**: 低レベルフックでクリック座標をキャプチャしマクロ化
-- **音量制御**: ロータリーエンコーダの HID Consumer キーで OS 音量を ±2% 刻みで変更
-- **テーマ**: ライト / ダーク / システム連動
-- **アップデート確認**: GitHub Release との照合（Inno setup.exe）
-- **ナビ UI**: 左サイドバー（ホーム / 情報 / 設定）
+## 設定アプリ
 
-## ディレクトリ構成
+<img src="docs/images/app-home.png" alt="設定アプリのホーム画面" width="900" />
 
-```text
-LeftHandDevice/
-├── RaspberryPi/
-│   └── LeftHandDevice.ino
-├── WindowsApp/
-│   └── WinApp/
-│       ├── LeftHandDevice.csproj
-│       ├── MainWindow.xaml / .cs
-│       ├── DeviceService.cs
-│       └── Views/
-│           ├── HomePage.xaml*
-│           ├── InfoPage.xaml*
-│           └── SettingsPage.xaml*
-├── installer/
-├── scripts/
-├── ARCHITECTURE.md
-├── version_history.txt
-└── README.md
-```
+ホーム画面です。COM ポートを選んでデバイスにつなぎ、ボタンごとの操作（パターン）を編集して「すべてマイコンへ保存」を押すと本体に書き込まれます。
+各パターンでは、押し方（単押し / 長押し / ダブルクリック）、対象のボタン、連続モードでの繰り返し間隔（ミリ秒）、ステップの並びを設定します。
 
-## ビルド・実行
+ほかに、ライト / ダークのテーマ切り替えと、GitHub の Releases から新しい版を確認する機能があります。
 
-1. [.NET 8 SDK](https://dotnet.microsoft.com/download) と Windows App SDK 対応環境を用意
-2. Visual Studio 2022 等で `WindowsApp/WinApp/LeftHandDevice.csproj` を開く（プラットフォームは x64）
-3. ビルドして起動し、COM ポートからデバイスに接続
+## ハードウェア
+
+基板は KiCad で設計しました。
+
+<img src="docs/images/pcb-3d.png" alt="基板の 3D ビュー" width="800" />
+
+<img src="docs/images/schematic.png" alt="回路図" width="800" />
+
+| 部品 | 接続先（Pico 2 W） |
+|---|---|
+| モード切り替えボタン（左端） | GP16 |
+| ボタン 1〜5 | GP17〜GP21 |
+| モード表示 LED（青） | GP10 |
+| ボタン 1〜5 の LED（緑） | GP11〜GP15 |
+| ロータリーエンコーダ A / B | GP27 / GP26（C は GND） |
+
+ボタンは GND に落とす配線で、Pico の内部プルアップを使っています。
+ロータリーエンコーダは EC12E2420801（24 クリック）です。
+基板はもともとボリューム（可変抵抗）用に 3 ピンのコネクタを出していたため、エンコーダに替えるときに 3.3V につながるパターンをカットし、GPIO に直結しています。詳しくは [RaspberryPi/README.md](RaspberryPi/README.md) に書いています。
+
+## 使い方
+
+### ファームウェアの書き込み
+
+1. Arduino IDE のボードマネージャで「Raspberry Pi Pico/RP2040」をインストールします
+2. ボードに「Raspberry Pi Pico 2 W」を選びます
+3. `RaspberryPi/LeftHandDevice.ino` を開いて書き込みます
+
+### 設定アプリ
+
+[Releases](../../releases) から `LeftHandDevice-vX.X.X-win-x64-setup.exe` をダウンロードしてインストールし、起動後に COM ポートを選んで接続します。
+
+ソースからビルドする場合は、.NET 8 SDK と Windows App SDK を使える環境（Visual Studio など）で次のコマンドを実行します。
 
 ```powershell
 dotnet build WindowsApp\WinApp\LeftHandDevice.csproj -c Debug -p:Platform=x64
 ```
 
-インストーラ作成:
+インストーラは次のスクリプトで作れます（Inno Setup が必要です）。
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1
 ```
 
-### リリース版を使う場合
+## フォルダ構成
 
-1. [Releases](../../releases) から最新の `LeftHandDevice-vX.X.X-win-x64-setup.exe` をダウンロード
-2. インストール後に起動し、COM ポートを選んで接続
+```text
+LeftHandDevice/
+├── RaspberryPi/          ファームウェア（Arduino）
+├── WindowsApp/WinApp/    設定アプリ（WinUI 3 / C#）
+├── Shared/               設定アプリが使う共通部品
+├── installer/            Inno Setup のスクリプト
+├── scripts/              ビルド用スクリプト
+└── docs/images/          この README の画像
+```
 
 ## 免責事項
 
-本ソフトウェアの使用により生じたいかなる損害についても、開発者は一切の責任を負いません。自己責任でご使用ください。
+本ソフトウェアおよび設計データを使用したことによって生じた損害について、開発者は責任を負いません。ご自身の責任でお使いください。
 
 ## ライセンス
 
-MIT License — 詳細は [LICENSE](LICENSE) を参照してください。
+MIT License です。詳しくは [LICENSE](LICENSE) を参照してください。
