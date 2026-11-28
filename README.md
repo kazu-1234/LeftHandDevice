@@ -110,6 +110,8 @@ LeftHandDevice/
 └── docs/images/          この README の画像
 ```
 
+ファームウェアの書き込み方や配線の細かい話は [RaspberryPi/README.md](RaspberryPi/README.md) にまとめています。
+
 ## 免責事項
 
 本ソフトウェアおよび設計データを使用したことによって生じた損害について、開発者は責任を負いません。ご自身の責任でお使いください。
