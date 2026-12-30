@@ -75,7 +75,7 @@
 
 [Releases](../../releases) から `LeftHandDevice-vX.X.X-win-x64-setup.exe` をダウンロードしてインストールし、起動後に COM ポートを選んで接続します。
 
-ソースからビルドする場合は、.NET 8 SDK と Windows App SDK を使える環境（Visual Studio など）で次のコマンドを実行します。
+ソースからビルドする場合は、.NET 10 SDK と Windows App SDK を使える環境（Visual Studio など）で次のコマンドを実行します。
 
 ```powershell
 dotnet build WindowsApp\WinApp\LeftHandDevice.csproj -c Debug -p:Platform=x64

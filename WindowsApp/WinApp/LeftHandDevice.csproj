@@ -12,7 +12,7 @@
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <Platform Condition="'$(Platform)' == '' Or '$(Platform)' == 'AnyCPU' Or '$(Platform)' == 'x86' Or '$(Platform)' == 'Win32'">x64</Platform>
     <PlatformTarget>x64</PlatformTarget>
-    <Version>2.5.4</Version>
+    <Version>2.5.5</Version>
   </PropertyGroup>
   <ItemGroup>
     <Content Include="Assets\AppIcon.ico">
@@ -24,7 +24,7 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="NAudio" Version="2.2.1" />
-    <PackageReference Include="System.IO.Ports" Version="8.0.0" />
+    <PackageReference Include="System.IO.Ports" Version="$(WinUiDotNetPackageVersion)" />
   </ItemGroup>
   <!-- 共通のパッケージ・Shared の参照・publish 後の処理 -->
   <Import Project="..\..\Shared\WinUiApp.targets" />
