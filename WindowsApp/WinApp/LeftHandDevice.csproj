@@ -1,11 +1,10 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 共通のビルド設定・パッケージの版・参照は Shared にある。ここにはこのアプリ固有の値だけを書く。
+       正本は ..\WinUiAppTemplate\Shared で、scripts\sync-shared.ps1 が Shared\ へ同期する（Shared\ は直接書き換えない） -->
+  <Import Project="..\..\Shared\WinUiApp.props" />
   <PropertyGroup>
-    <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
-    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <RootNamespace>LeftHandDevice</RootNamespace>
     <AssemblyName>LeftHandDevice</AssemblyName>
-    <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- Explorer / ショートカット用（exe 埋め込みアイコン） -->
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
     <!-- WinUI / Windows App SDK は x64 のみ（x86 は BadImageFormatException になる） -->
@@ -13,16 +12,7 @@
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <Platform Condition="'$(Platform)' == '' Or '$(Platform)' == 'AnyCPU' Or '$(Platform)' == 'x86' Or '$(Platform)' == 'Win32'">x64</Platform>
     <PlatformTarget>x64</PlatformTarget>
-    <UseWinUI>true</UseWinUI>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <WindowsPackageType>None</WindowsPackageType>
-    <ApplicationDefaultLanguage>ja-JP</ApplicationDefaultLanguage>
-    <Version>2.5.3</Version>
-    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
-    <!-- unpackaged WinUI: PRI / ms-appx リソースを正しく生成する -->
-    <EnableMsixTooling>true</EnableMsixTooling>
-    <DefineConstants>DISABLE_XAML_GENERATED_MAIN;DISABLE_XAML_GENERATED_BREAK_ON_UNHANDLED_EXCEPTION</DefineConstants>
+    <Version>2.5.4</Version>
   </PropertyGroup>
   <ItemGroup>
     <Content Include="Assets\AppIcon.ico">
@@ -33,26 +23,9 @@
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.2.250402" />
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.0.1" />
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
     <PackageReference Include="NAudio" Version="2.2.1" />
     <PackageReference Include="System.IO.Ports" Version="8.0.0" />
   </ItemGroup>
-  <ItemGroup>
-    <!-- 共通基盤 WinUiShared は Template（..\WinUiAppTemplate\Shared）が正本。リポ単体でビルドできるようにコピーを Shared\ に同梱する。
-         直すときは Template 側を直し、scripts\sync-shared.ps1 で同期する（Shared\ を直接書き換えない） -->
-    <ProjectReference Include="..\..\Shared\WinUiShared.csproj" />
-  </ItemGroup>
-  <!--
-    dotnet publish（未パッケージ・自己完結）では、アプリ本体の <AssemblyName>.pri が publish フォルダへコピーされないことがある
-    （WinUiShared.pri などは入る）。.pri には XAML と .resw の文言が入っており、無いとインストール版だけが起動直後に
-    何も出さず終了する（Debug 実行は正常・ログにも例外が出ない）。publish の後にビルド出力から明示的にコピーする。
-  -->
-  <Target Name="CopyAppPriToPublishDir" AfterTargets="Publish">
-    <Copy SourceFiles="$(OutDir)$(TargetName).pri"
-          DestinationFolder="$(PublishDir)"
-          Condition="Exists('$(OutDir)$(TargetName).pri')" />
-  </Target>
+  <!-- 共通のパッケージ・Shared の参照・publish 後の処理 -->
+  <Import Project="..\..\Shared\WinUiApp.targets" />
 </Project>
-
